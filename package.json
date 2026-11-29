@@ -37,6 +37,7 @@
   "build": {
     "appId": "dz.cybercafe.businessmanager",
     "productName": "Cyber Café - Gestion",
+    "artifactName": "Cyber Café - Gestion Setup 1.0.1.${ext}",
     "directories": {
       "output": "release"
     },
