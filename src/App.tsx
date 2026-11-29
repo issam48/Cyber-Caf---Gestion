@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive, ArrowDown, ArrowLeftRight, ArrowUp, BadgeDollarSign, Banknote, Building2, Check,
   ChevronDown, CirclePlus, ClipboardList, Download, ExternalLink, FileClock, FilePlus2,
@@ -29,6 +29,10 @@ const money = (n: number) => new Intl.NumberFormat("fr-FR", { minimumFractionDig
 const dateToday = () => new Date().toISOString().slice(0, 10);
 const emptyLine = (): LineDraft => ({ description: "", quantity: 1, unit_price: 0, discount: 0, tax_rate: null });
 const customerBlank = () => ({ name: "", address: "", phone: "", email: "", nif: "", notes: "" });
+const stepAmountByOne = (value: string | number, amount: number) => {
+  const current = Number(value);
+  return Math.max(0, Number(((Number.isFinite(current) ? current : 0) + amount).toFixed(10)));
+};
 const frequentServices = {
   surveillance: [
     "Fourniture et installation d’une caméra de vidéosurveillance",
@@ -500,8 +504,20 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
       <div className="panel-heading"><div><h3>تسجيل دخل اليوم</h3><p>أدخل المبلغ الموجود في بداية اليوم ونهايته لحساب الفرق تلقائياً.</p></div><span className="soft-icon teal-icon"><Banknote size={20} /></span></div>
       <div className="daily-income-fields">
         <Field label="التاريخ"><input type="date" value={selectedDate} onChange={(event) => chooseDate(event.target.value)} /></Field>
-        <Field label="المدخول في بداية اليوم (دج)"><input type="number" min="0" step="0.01" value={openingAmount} onChange={(event) => setOpeningAmount(event.target.value)} placeholder="0.00" /></Field>
-        <Field label="المدخول في نهاية اليوم (دج)"><input type="number" min="0" step="0.01" value={closingAmount} onChange={(event) => setClosingAmount(event.target.value)} placeholder="0.00" /></Field>
+        <Field label="المدخول في بداية اليوم (دج)"><div className="quantity-control">
+          <input type="number" min="0" step="any" value={openingAmount} onChange={(event) => setOpeningAmount(event.target.value)} placeholder="0.00" />
+          <div className="quantity-step-buttons">
+            <button type="button" aria-label="زيادة مدخول بداية اليوم بواحد" title="زيادة بواحد" onClick={() => setOpeningAmount(String(stepAmountByOne(openingAmount, 1)))}><ArrowUp size={11} /></button>
+            <button type="button" aria-label="إنقاص مدخول بداية اليوم بواحد" title="إنقاص بواحد" disabled={Number(openingAmount) <= 0} onClick={() => setOpeningAmount(String(stepAmountByOne(openingAmount, -1)))}><ArrowDown size={11} /></button>
+          </div>
+        </div></Field>
+        <Field label="المدخول في نهاية اليوم (دج)"><div className="quantity-control">
+          <input type="number" min="0" step="any" value={closingAmount} onChange={(event) => setClosingAmount(event.target.value)} placeholder="0.00" />
+          <div className="quantity-step-buttons">
+            <button type="button" aria-label="زيادة مدخول نهاية اليوم بواحد" title="زيادة بواحد" onClick={() => setClosingAmount(String(stepAmountByOne(closingAmount, 1)))}><ArrowUp size={11} /></button>
+            <button type="button" aria-label="إنقاص مدخول نهاية اليوم بواحد" title="إنقاص بواحد" disabled={Number(closingAmount) <= 0} onClick={() => setClosingAmount(String(stepAmountByOne(closingAmount, -1)))}><ArrowDown size={11} /></button>
+          </div>
+        </div></Field>
       </div>
       <div className="daily-income-result">
         <span>{calculatedIncome !== null && calculatedIncome < 0 ? "الفرق بين بداية اليوم ونهايته" : "دخل اليوم (نهاية اليوم − بداية اليوم)"}</span>
@@ -689,11 +705,16 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
   const [newSuggestionDescription, setNewSuggestionDescription] = useState("");
   const [newSuggestionPrice, setNewSuggestionPrice] = useState("");
   const [savingSuggestion, setSavingSuggestion] = useState(false);
+  const [notesFocused, setNotesFocused] = useState(false);
+  const notesInputRef = useRef<HTMLTextAreaElement>(null);
   const [issueNow, setIssueNow] = useState(!initialDocument || initialDocument.status !== "DRAFT");
   const [creating, setCreating] = useState(false);
   const [creatingCustomer, setCreatingCustomer] = useState(false);
   const selectedCustomer = customers.find((entry) => String(entry.id) === customerId);
   const totals = calculatePreview(items, tax);
+  const matchingNoteSuggestions = notes.trim()
+    ? frequentNotes.filter((suggestion) => suggestion.toLocaleLowerCase().includes(notes.trim().toLocaleLowerCase()))
+    : frequentNotes;
 
   async function quickCustomer() {
     const name = customer.name.trim();
@@ -746,7 +767,13 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
             <button type="button" aria-label="إنقاص الكمية بواحد" title="إنقاص بواحد" disabled={item.quantity <= 1} onClick={() => updateLine(index, { quantity: item.quantity - 1 })}><ArrowDown size={11} /></button>
           </div>
         </div>
-        <input aria-label="سعر الوحدة" type="number" min="0" step="0.01" value={item.unit_price} onChange={(e) => updateLine(index, { unit_price: Number(e.target.value) })} />
+        <div className="quantity-control">
+          <input aria-label="سعر الوحدة" type="number" min="0" step="any" value={item.unit_price} onChange={(e) => updateLine(index, { unit_price: Number(e.target.value) })} />
+          <div className="quantity-step-buttons">
+            <button type="button" aria-label="زيادة سعر الوحدة بواحد" title="زيادة بواحد" onClick={() => updateLine(index, { unit_price: stepAmountByOne(item.unit_price, 1) })}><ArrowUp size={11} /></button>
+            <button type="button" aria-label="إنقاص سعر الوحدة بواحد" title="إنقاص بواحد" disabled={item.unit_price <= 0} onClick={() => updateLine(index, { unit_price: stepAmountByOne(item.unit_price, -1) })}><ArrowDown size={11} /></button>
+          </div>
+        </div>
         <input aria-label="نسبة الخصم" type="number" min="0" max="100" step="0.01" value={item.discount} onChange={(e) => updateLine(index, { discount: Number(e.target.value) })} />
         {tax.enabled && <input aria-label="نسبة TVA" type="number" min="0" max="100" step="0.01" placeholder={tax.default_rate === null ? "—" : String(tax.default_rate)} value={item.tax_rate ?? ""} onChange={(e) => updateLine(index, { tax_rate: e.target.value === "" ? null : Number(e.target.value) })} />}
         <button type="button" className="icon-button danger-icon" aria-label="حذف البند" disabled={items.length === 1} onClick={() => setItems(items.filter((_, i) => i !== index))}><Trash2 size={16} /></button>
@@ -772,12 +799,15 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
     <div className="document-bottom">
       <div className="document-extra">
         <Field label="شروط الدفع"><input value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} placeholder="مثال: الدفع نقداً" /></Field>
-        <div className="document-notes-field">
-          <Field label={type === "CREDIT_NOTE" ? "سبب الإشعار الدائن (مطلوب)" : "ملاحظات"}><textarea rows={2} required={type === "CREDIT_NOTE"} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-          {type !== "CREDIT_NOTE" && <div className="note-suggestions">
-            <small>ملاحظات مقترحة بالفرنسية</small>
-            <div className="note-suggestion-options">{frequentNotes.map((suggestion) =>
-              <button type="button" className="note-suggestion" key={suggestion} onClick={() => addNoteSuggestion(suggestion)}>{suggestion}</button>)}</div>
+        <div className="document-notes-field" onFocus={() => setNotesFocused(true)} onBlur={(event) => {
+          const next = event.relatedTarget;
+          if (next instanceof Node && event.currentTarget.contains(next)) return;
+          setNotesFocused(false);
+        }}>
+          <Field label={type === "CREDIT_NOTE" ? "سبب الإشعار الدائن (مطلوب)" : "ملاحظات"}><textarea ref={notesInputRef} rows={2} required={type === "CREDIT_NOTE"} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+          {type !== "CREDIT_NOTE" && notesFocused && matchingNoteSuggestions.length > 0 && <div className="note-suggestions" aria-label="ملاحظات متكررة">
+            {matchingNoteSuggestions.map((suggestion) =>
+              <button type="button" className="note-suggestion" key={suggestion} onClick={() => selectNoteSuggestion(suggestion)}>{suggestion}</button>)}
           </div>}
         </div>
       </div>
@@ -797,11 +827,14 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
       ? { description, unit_price: suggestion.unit_price }
       : { description });
   }
-  function addNoteSuggestion(suggestion: string) {
-    setNotes((current) => {
-      const trimmed = current.trim();
-      if (trimmed.split(/\r?\n/).includes(suggestion)) return current;
-      return trimmed ? `${trimmed}\n${suggestion}` : suggestion;
+  function selectNoteSuggestion(suggestion: string) {
+    setNotes(suggestion);
+    setNotesFocused(false);
+    requestAnimationFrame(() => {
+      const input = notesInputRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(suggestion.length, suggestion.length);
     });
   }
   async function saveSuggestion() {

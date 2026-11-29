@@ -235,12 +235,10 @@ button { cursor: pointer; }
 .document-bottom { display: grid; grid-template-columns: 1fr minmax(210px, .65fr); gap: 18px; margin-top: 14px; }
 .document-extra { display: grid; gap: 10px; }
 .document-extra .field { gap: 5px; }
-.document-notes-field { display: grid; gap: 7px; }
-.note-suggestions { display: grid; gap: 6px; }
-.note-suggestions>small { color: #8793a1; font-size: 10px; }
-.note-suggestion-options { display: flex; flex-wrap: wrap; gap: 6px; }
-.note-suggestion { padding: 5px 8px; border: 1px solid #e3e9ee; border-radius: 6px; color: #506074; background: #fff; font-size: 10px; text-align: left; }
-.note-suggestion:hover { border-color: #9dc9c2; color: #18776e; background: #f7fbfa; }
+.document-notes-field { position: relative; }
+.note-suggestions { position: absolute; z-index: 20; top: 100%; right: 0; left: 0; display: grid; max-height: 170px; overflow-y: auto; padding: 5px; border: 1px solid #dfe7ea; border-radius: 7px; background: #fff; box-shadow: 0 8px 20px #26384a1c; }
+.note-suggestion { width: 100%; padding: 7px 8px; border: 0; border-radius: 4px; color: #506074; background: #fff; font-size: 10px; text-align: left; }
+.note-suggestion:hover { color: #18776e; background: #f7fbfa; }
 .totals-box { align-self: start; padding: 11px 13px; border-radius: 8px; background: #f6f9fa; }
 .totals-box>div, .preview-totals>div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; color: #6c7b8d; font-size: 11px; }
 .totals-box b, .preview-totals b { color: #35465a; }
@@ -332,6 +330,10 @@ button { cursor: pointer; }
 .data-location p { margin: 0; color: #8b97a5; font-size: 10px; }
 .daily-income-layout { display: grid; gap: 15px; }
 .daily-income-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.daily-income-fields .quantity-control { min-width: 0; display: flex; align-items: stretch; gap: 3px; }
+.daily-income-fields .quantity-control>input { flex: 1; width: 0; min-width: 0; appearance: textfield; }
+.daily-income-fields .quantity-control>input::-webkit-inner-spin-button,
+.daily-income-fields .quantity-control>input::-webkit-outer-spin-button { margin: 0; appearance: none; }
 .daily-income-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 17px; padding: 15px; border-radius: 9px; color: #58716e; background: #f0f7f6; font-size: 12px; }
 .daily-income-result strong { color: #16786d; font-size: 20px; direction: ltr; }
 .daily-income-history { overflow-x: auto; }
