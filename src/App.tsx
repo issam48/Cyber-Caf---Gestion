@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import type {
   BusinessSettings, Customer, CustomerSummary, DailyIncomeRecord, DocumentDraft, DocumentFilters, DocumentItem,
-  DocumentRecord, DocumentType, FileCategoryRecord, ManagedFileRecord, TaxSettings,
+  DocumentRecord, DocumentType, FileCategoryRecord, ManagedFileRecord, ServiceSuggestionRecord, TaxSettings,
 } from "../shared/types";
 
 type Page = "dashboard" | "documents" | "customers" | "income" | "shop" | "tax" | "backup" | "files";
@@ -53,6 +53,7 @@ export function App() {
   const [sequences, setSequences] = useState<Array<{ type: DocumentType; prefix: string; start_number: number }>>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const [serviceSuggestions, setServiceSuggestions] = useState<ServiceSuggestionRecord[]>([]);
   const [filters, setFilters] = useState<DocumentFilters>({ search: "", type: "", status: "", from: "", to: "", min_amount: "", max_amount: "" });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -87,11 +88,13 @@ export function App() {
   async function loadAll() {
     setLoading(true);
     try {
-      const [b, t, s, c, d] = await Promise.all([
+      const [b, t, s, c, d, suggestions] = await Promise.all([
         window.appApi.getBusinessSettings(), window.appApi.getTaxSettings(), window.appApi.getSequences(),
         window.appApi.listCustomers(customerQuery), window.appApi.listDocuments(filters),
+        window.appApi.listServiceSuggestions(),
       ]);
-      setBusiness(b); setTax(t); setSequences(s); setCustomers(c); setDocuments(d); setError("");
+      setBusiness(b); setTax(t); setSequences(s); setCustomers(c); setDocuments(d);
+      setServiceSuggestions(suggestions); setError("");
     } catch (reason) { setError(messageOf(reason)); }
     finally { setLoading(false); }
   }
@@ -142,6 +145,14 @@ export function App() {
   async function saveSequenceSettings() {
     const saved = await run(() => window.appApi.saveSequences(sequences), "تم حفظ إعدادات الترقيم.");
     if (saved !== undefined) setSequences(await window.appApi.getSequences());
+  }
+  async function addServiceSuggestion(value: Pick<ServiceSuggestionRecord, "description" | "unit_price">) {
+    const saved = await run(() => window.appApi.saveServiceSuggestion(value), "تم حفظ الاقتراح وسعره.");
+    if (saved) {
+      setServiceSuggestions((current) => [...current.filter((item) => item.id !== saved.id), saved]
+        .sort((a, b) => a.description.localeCompare(b.description, "fr")));
+    }
+    return saved;
   }
   async function chooseImage(field: "logo_path" | "signature_path") {
     const file = await run(() => window.appApi.chooseImage());
@@ -337,6 +348,7 @@ export function App() {
       </section>
     </main>
     {showDocumentForm && <DocumentForm tax={tax} customers={customers} documents={documents}
+      serviceSuggestions={serviceSuggestions} onAddServiceSuggestion={addServiceSuggestion}
       initialDocument={editingDocument ?? undefined} relatedDocumentId={editingRelatedDocumentId ?? undefined}
       onClose={() => { setShowDocumentForm(false); setEditingDocument(null); setEditingRelatedDocumentId(null); }}
       onSave={async (draft) => {
@@ -644,11 +656,13 @@ function CustomersPage({ customers, selected, summary, customerDocuments, query,
     </>}</div></div>;
 }
 
-function DocumentForm({ tax, customers, documents, initialDocument, relatedDocumentId, onClose, onSave, onCreateCustomer }: {
+function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDocument, relatedDocumentId, onClose, onSave, onCreateCustomer, onAddServiceSuggestion }: {
   tax: TaxSettings; customers: Customer[]; documents: DocumentRecord[]; onClose: () => void;
+  serviceSuggestions: ServiceSuggestionRecord[];
   initialDocument?: DocumentRecord; relatedDocumentId?: number;
   onSave: (draft: DocumentDraft) => Promise<void>;
   onCreateCustomer: (name: string) => Promise<Customer | null>;
+  onAddServiceSuggestion: (value: Pick<ServiceSuggestionRecord, "description" | "unit_price">) => Promise<ServiceSuggestionRecord | undefined>;
 }) {
   const [type, setType] = useState<DocumentType>(initialDocument?.type ?? "INVOICE");
   const [customerId, setCustomerId] = useState(initialDocument?.customer_id ? String(initialDocument.customer_id) : "");
@@ -665,6 +679,9 @@ function DocumentForm({ tax, customers, documents, initialDocument, relatedDocum
     ? initialDocument.items.map(({ description, quantity, unit_price, discount, tax_rate }) =>
       ({ description, quantity, unit_price, discount, tax_rate }))
     : [emptyLine()]);
+  const [newSuggestionDescription, setNewSuggestionDescription] = useState("");
+  const [newSuggestionPrice, setNewSuggestionPrice] = useState("");
+  const [savingSuggestion, setSavingSuggestion] = useState(false);
   const [issueNow, setIssueNow] = useState(!initialDocument || initialDocument.status !== "DRAFT");
   const [creating, setCreating] = useState(false);
   const [creatingCustomer, setCreatingCustomer] = useState(false);
@@ -714,7 +731,7 @@ function DocumentForm({ tax, customers, documents, initialDocument, relatedDocum
     <div className="line-items">
       <div className="line-header"><span>البيان</span><span>الكمية</span><span>سعر الوحدة</span><span>خصم %</span>{tax.enabled && <span>TVA %</span>}<span></span></div>
       {items.map((item, index) => <div className="line-row" key={index}>
-        <input required list="frequent-service-suggestions" placeholder="وصف المنتج أو الخدمة" value={item.description} onChange={(e) => updateLine(index, { description: e.target.value })} />
+        <input required list="frequent-service-suggestions" placeholder="وصف المنتج أو الخدمة" value={item.description} onChange={(e) => updateDescription(index, e.target.value)} />
         <input aria-label="الكمية" type="number" min="0.001" step="0.001" value={item.quantity} onChange={(e) => updateLine(index, { quantity: Number(e.target.value) })} />
         <input aria-label="سعر الوحدة" type="number" min="0" step="0.01" value={item.unit_price} onChange={(e) => updateLine(index, { unit_price: Number(e.target.value) })} />
         <input aria-label="نسبة الخصم" type="number" min="0" max="100" step="0.01" value={item.discount} onChange={(e) => updateLine(index, { discount: Number(e.target.value) })} />
@@ -724,8 +741,20 @@ function DocumentForm({ tax, customers, documents, initialDocument, relatedDocum
       <datalist id="frequent-service-suggestions">
         {frequentServices.surveillance.map((service) => <option key={service} value={service} />)}
         {frequentServices.fireSafety.map((service) => <option key={service} value={service} />)}
+        {serviceSuggestions.map((suggestion) => <option key={suggestion.id} value={suggestion.description} label={`${suggestion.description} — ${money(suggestion.unit_price)} دج`} />)}
       </datalist>
       <button type="button" className="add-line" onClick={() => setItems([...items, emptyLine()])}><CirclePlus size={15} /> إضافة بند</button>
+    </div>
+    <div className="service-suggestion-manager">
+      <div className="section-label"><ReceiptText size={16} /> إضافة اقتراح مع سعره</div>
+      <div className="service-suggestion-fields">
+        <Field label="وصف الاقتراح"><input maxLength={150} value={newSuggestionDescription} onChange={(event) => setNewSuggestionDescription(event.target.value)} placeholder="مثال: Installation d’une caméra" /></Field>
+        <Field label="السعر (دج)"><input type="number" min="0" step="0.01" value={newSuggestionPrice} onChange={(event) => setNewSuggestionPrice(event.target.value)} placeholder="0.00" /></Field>
+        <button type="button" className="button outline" disabled={!newSuggestionDescription.trim() || newSuggestionPrice === "" || !Number.isFinite(Number(newSuggestionPrice)) || Number(newSuggestionPrice) < 0 || savingSuggestion} onClick={saveSuggestion}>
+          <Save size={15} /> {savingSuggestion ? "جارٍ الحفظ…" : "حفظ الاقتراح"}
+        </button>
+      </div>
+      <small className="suggestion-help">يُحفظ الاقتراح للاستخدام لاحقاً، ويُملأ سعره تلقائياً عند اختياره من وصف البند.</small>
     </div>
     <div className="document-bottom">
       <div className="document-extra">
@@ -741,6 +770,24 @@ function DocumentForm({ tax, customers, documents, initialDocument, relatedDocum
   </Modal>;
   function updateLine(index: number, patch: Partial<LineDraft>) {
     setItems((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item));
+  }
+  function updateDescription(index: number, description: string) {
+    const suggestion = serviceSuggestions.find((item) => item.description === description);
+    updateLine(index, suggestion
+      ? { description, unit_price: suggestion.unit_price }
+      : { description });
+  }
+  async function saveSuggestion() {
+    const description = newSuggestionDescription.trim();
+    const unit_price = Number(newSuggestionPrice);
+    setSavingSuggestion(true);
+    try {
+      const saved = await onAddServiceSuggestion({ description, unit_price });
+      if (saved) {
+        setNewSuggestionDescription("");
+        setNewSuggestionPrice("");
+      }
+    } finally { setSavingSuggestion(false); }
   }
 }
 

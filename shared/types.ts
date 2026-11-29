@@ -105,6 +105,13 @@ export interface DocumentDraft {
   issue_now: boolean;
 }
 
+export interface ServiceSuggestionRecord {
+  id: number;
+  description: string;
+  unit_price: number;
+  created_at: string;
+}
+
 export interface DocumentFilters {
   search: string;
   type: DocumentType | "";
@@ -158,6 +165,8 @@ export interface AppApi {
   saveTaxSettings(value: TaxSettings): Promise<TaxSettings>;
   getSequences(): Promise<Array<{ type: DocumentType; prefix: string; start_number: number }>>;
   saveSequences(values: Array<{ type: DocumentType; prefix: string; start_number: number }>): Promise<void>;
+  listServiceSuggestions(): Promise<ServiceSuggestionRecord[]>;
+  saveServiceSuggestion(value: Pick<ServiceSuggestionRecord, "description" | "unit_price">): Promise<ServiceSuggestionRecord>;
   chooseImage(): Promise<string | null>;
   listCustomers(search: string): Promise<Customer[]>;
   saveCustomer(value: Partial<Customer>): Promise<Customer>;

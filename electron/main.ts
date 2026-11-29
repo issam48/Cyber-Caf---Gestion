@@ -179,6 +179,8 @@ function registerHandlers(): void {
   ipcMain.handle("tax:save", (_event, value) => service.saveTaxSettings(value));
   ipcMain.handle("sequences:get", () => service.getSequences());
   ipcMain.handle("sequences:save", (_event, values) => service.saveSequences(values));
+  ipcMain.handle("service-suggestions:list", () => service.listServiceSuggestions());
+  ipcMain.handle("service-suggestions:save", (_event, value) => service.saveServiceSuggestion(value));
   ipcMain.handle("image:choose", async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {
       properties: ["openFile"], filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }],

@@ -14,6 +14,7 @@ import type {
   FileCategoryRecord,
   ManagedFileExtension,
   ManagedFileRecord,
+  ServiceSuggestionRecord,
   TaxSettings,
 } from "../shared/types";
 import { documentTypes, type DatabaseContext } from "./database";
@@ -100,6 +101,31 @@ export class BusinessService {
       }
     });
     save();
+  }
+
+  listServiceSuggestions(): ServiceSuggestionRecord[] {
+    return this.context.db.prepare(
+      "SELECT id,description,unit_price,created_at FROM service_suggestions ORDER BY description COLLATE NOCASE",
+    ).all() as ServiceSuggestionRecord[];
+  }
+
+  saveServiceSuggestion(value: Pick<ServiceSuggestionRecord, "description" | "unit_price">): ServiceSuggestionRecord {
+    const description = value.description.trim();
+    if (!description || description.length > 150 || /[\u0000-\u001f]/.test(description)) {
+      throw new Error("وصف الاقتراح مطلوب ويجب ألا يتجاوز 150 حرفاً.");
+    }
+    if (typeof value.unit_price !== "number" || !Number.isFinite(value.unit_price) || value.unit_price < 0) {
+      throw new Error("أدخل سعراً صحيحاً غير سالب للاقتراح.");
+    }
+    this.context.db.prepare(
+      `INSERT INTO service_suggestions(description,unit_price,created_at) VALUES(?,?,?)
+       ON CONFLICT(description) DO UPDATE SET unit_price=excluded.unit_price`,
+    ).run(description, money(value.unit_price), now());
+    const suggestion = this.context.db.prepare(
+      "SELECT id,description,unit_price,created_at FROM service_suggestions WHERE description=? COLLATE NOCASE",
+    ).get(description) as ServiceSuggestionRecord | undefined;
+    if (!suggestion) throw new Error("تعذر حفظ اقتراح الخدمة.");
+    return suggestion;
   }
 
   listCustomers(search: string): Customer[] {

@@ -70,6 +70,12 @@ CREATE TABLE IF NOT EXISTS document_items (
   tax_amount REAL NOT NULL, line_ttc REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_document_items_document ON document_items(document_id);
+CREATE TABLE IF NOT EXISTS service_suggestions (
+  id INTEGER PRIMARY KEY,
+  description TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  unit_price REAL NOT NULL CHECK (unit_price >= 0),
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS document_relations (
   id INTEGER PRIMARY KEY, source_document_id INTEGER NOT NULL REFERENCES documents(id),
   target_document_id INTEGER NOT NULL REFERENCES documents(id),
@@ -154,7 +160,7 @@ export function openDatabase(userDataPath: string): DatabaseContext {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   const version = db.pragma("user_version", { simple: true }) as number;
-  if (version > 5) {
+  if (version > 6) {
     db.close();
     throw new Error(`قاعدة البيانات بإصدار أحدث غير مدعوم: ${version}.`);
   }
@@ -164,7 +170,7 @@ export function openDatabase(userDataPath: string): DatabaseContext {
     if (!documentColumns.some((column) => column.name === "deleted_at")) {
       db.exec("ALTER TABLE documents ADD COLUMN deleted_at TEXT");
     }
-    db.pragma("user_version = 5");
+    db.pragma("user_version = 6");
   });
   migrate();
   const insertSequence = db.prepare(
