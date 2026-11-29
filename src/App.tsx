@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import type {
   BusinessSettings, Customer, CustomerSummary, DailyIncomeRecord, DocumentDraft, DocumentFilters, DocumentItem,
-  DocumentRecord, DocumentType, FileCategoryRecord, ManagedFileRecord, ServiceSuggestionRecord, TaxSettings,
+  DocumentRecord, DocumentType, FileCategoryRecord, ManagedFileRecord, NoteSuggestionRecord, ServiceSuggestionRecord, TaxSettings,
 } from "../shared/types";
 
 type Page = "dashboard" | "documents" | "customers" | "income" | "shop" | "tax" | "backup" | "files";
@@ -49,14 +49,6 @@ const frequentServices = {
     "Maintenance et vérification du système de détection incendie",
   ],
 };
-const frequentNotes = [
-  "Merci pour votre confiance.",
-  "Nous restons à votre disposition pour toute information complémentaire.",
-  "Les prix sont exprimés en dinars algériens (DZD).",
-  "La date d’intervention sera fixée d’un commun accord.",
-  "La garantie est applicable selon les conditions du fabricant.",
-];
-
 export function App() {
   const [page, setPage] = useState<Page>("dashboard");
   const [business, setBusiness] = useState<BusinessSettings>(emptyBusiness);
@@ -65,6 +57,7 @@ export function App() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [serviceSuggestions, setServiceSuggestions] = useState<ServiceSuggestionRecord[]>([]);
+  const [noteSuggestions, setNoteSuggestions] = useState<NoteSuggestionRecord[]>([]);
   const [filters, setFilters] = useState<DocumentFilters>({ search: "", type: "", status: "", from: "", to: "", min_amount: "", max_amount: "" });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -99,13 +92,14 @@ export function App() {
   async function loadAll() {
     setLoading(true);
     try {
-      const [b, t, s, c, d, suggestions] = await Promise.all([
+      const [b, t, s, c, d, suggestions, notes] = await Promise.all([
         window.appApi.getBusinessSettings(), window.appApi.getTaxSettings(), window.appApi.getSequences(),
         window.appApi.listCustomers(customerQuery), window.appApi.listDocuments(filters),
         window.appApi.listServiceSuggestions(),
+        window.appApi.listNoteSuggestions(),
       ]);
       setBusiness(b); setTax(t); setSequences(s); setCustomers(c); setDocuments(d);
-      setServiceSuggestions(suggestions); setError("");
+      setServiceSuggestions(suggestions); setNoteSuggestions(notes); setError("");
     } catch (reason) { setError(messageOf(reason)); }
     finally { setLoading(false); }
   }
@@ -164,6 +158,18 @@ export function App() {
         .sort((a, b) => a.description.localeCompare(b.description, "fr")));
     }
     return saved;
+  }
+  async function addNoteSuggestion(text: string) {
+    const saved = await run(() => window.appApi.saveNoteSuggestion(text), "تم حفظ الملاحظة المتكررة.");
+    if (saved) {
+      setNoteSuggestions((current) => [...current.filter((item) => item.id !== saved.id), saved]
+        .sort((a, b) => a.text.localeCompare(b.text, "fr")));
+    }
+    return saved;
+  }
+  async function deleteNoteSuggestion(id: number) {
+    await run(() => window.appApi.deleteNoteSuggestion(id), "تم حذف الملاحظة المتكررة.");
+    setNoteSuggestions((current) => current.filter((item) => item.id !== id));
   }
   async function chooseImage(field: "logo_path" | "signature_path") {
     const file = await run(() => window.appApi.chooseImage());
@@ -359,7 +365,8 @@ export function App() {
       </section>
     </main>
     {showDocumentForm && <DocumentForm tax={tax} customers={customers} documents={documents}
-      serviceSuggestions={serviceSuggestions} onAddServiceSuggestion={addServiceSuggestion}
+      serviceSuggestions={serviceSuggestions} noteSuggestions={noteSuggestions}
+      onAddServiceSuggestion={addServiceSuggestion} onAddNoteSuggestion={addNoteSuggestion} onDeleteNoteSuggestion={deleteNoteSuggestion}
       initialDocument={editingDocument ?? undefined} relatedDocumentId={editingRelatedDocumentId ?? undefined}
       onClose={() => { setShowDocumentForm(false); setEditingDocument(null); setEditingRelatedDocumentId(null); }}
       onSave={async (draft) => {
@@ -679,13 +686,16 @@ function CustomersPage({ customers, selected, summary, customerDocuments, query,
     </>}</div></div>;
 }
 
-function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDocument, relatedDocumentId, onClose, onSave, onCreateCustomer, onAddServiceSuggestion }: {
+function DocumentForm({ tax, customers, documents, serviceSuggestions, noteSuggestions, initialDocument, relatedDocumentId, onClose, onSave, onCreateCustomer, onAddServiceSuggestion, onAddNoteSuggestion, onDeleteNoteSuggestion }: {
   tax: TaxSettings; customers: Customer[]; documents: DocumentRecord[]; onClose: () => void;
   serviceSuggestions: ServiceSuggestionRecord[];
+  noteSuggestions: NoteSuggestionRecord[];
   initialDocument?: DocumentRecord; relatedDocumentId?: number;
   onSave: (draft: DocumentDraft) => Promise<void>;
   onCreateCustomer: (name: string) => Promise<Customer | null>;
   onAddServiceSuggestion: (value: Pick<ServiceSuggestionRecord, "description" | "unit_price">) => Promise<ServiceSuggestionRecord | undefined>;
+  onAddNoteSuggestion: (text: string) => Promise<NoteSuggestionRecord | undefined>;
+  onDeleteNoteSuggestion: (id: number) => Promise<void>;
 }) {
   const [type, setType] = useState<DocumentType>(initialDocument?.type ?? "INVOICE");
   const [customerId, setCustomerId] = useState(initialDocument?.customer_id ? String(initialDocument.customer_id) : "");
@@ -705,6 +715,8 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
   const [newSuggestionDescription, setNewSuggestionDescription] = useState("");
   const [newSuggestionPrice, setNewSuggestionPrice] = useState("");
   const [savingSuggestion, setSavingSuggestion] = useState(false);
+  const [newNoteSuggestion, setNewNoteSuggestion] = useState("");
+  const [savingNoteSuggestion, setSavingNoteSuggestion] = useState(false);
   const [notesFocused, setNotesFocused] = useState(false);
   const notesInputRef = useRef<HTMLTextAreaElement>(null);
   const [issueNow, setIssueNow] = useState(!initialDocument || initialDocument.status !== "DRAFT");
@@ -713,8 +725,8 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
   const selectedCustomer = customers.find((entry) => String(entry.id) === customerId);
   const totals = calculatePreview(items, tax);
   const matchingNoteSuggestions = notes.trim()
-    ? frequentNotes.filter((suggestion) => suggestion.toLocaleLowerCase().includes(notes.trim().toLocaleLowerCase()))
-    : frequentNotes;
+    ? noteSuggestions.filter((suggestion) => suggestion.text.toLocaleLowerCase().includes(notes.trim().toLocaleLowerCase()))
+    : noteSuggestions;
 
   async function quickCustomer() {
     const name = customer.name.trim();
@@ -796,6 +808,21 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
       </div>
       <small className="suggestion-help">يُحفظ الاقتراح للاستخدام لاحقاً، ويُملأ سعره تلقائياً عند اختياره من وصف البند.</small>
     </div>
+    <div className="note-suggestion-manager">
+      <div className="section-label"><ClipboardList size={16} /> إضافة ملاحظات متكررة</div>
+      <div className="note-suggestion-fields">
+        <Field label="الملاحظة المقترحة" wide><textarea rows={2} maxLength={500} value={newNoteSuggestion} onChange={(event) => setNewNoteSuggestion(event.target.value)} placeholder="مثال: Merci pour votre confiance." /></Field>
+        <button type="button" className="button outline" disabled={!newNoteSuggestion.trim() || savingNoteSuggestion} onClick={saveNoteSuggestion}>
+          <Save size={15} /> {savingNoteSuggestion ? "جارٍ الحفظ…" : "حفظ الملاحظة"}
+        </button>
+      </div>
+      {noteSuggestions.length > 0 && <div className="saved-note-suggestions">
+        {noteSuggestions.map((suggestion) => <div className="saved-note-row" key={suggestion.id}>
+          <span>{suggestion.text}</span>
+          <button type="button" className="icon-button danger-icon" aria-label="حذف الملاحظة المتكررة" onClick={() => void onDeleteNoteSuggestion(suggestion.id)}><Trash2 size={14} /></button>
+        </div>)}
+      </div>}
+    </div>
     <div className="document-bottom">
       <div className="document-extra">
         <Field label="شروط الدفع"><input value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} placeholder="مثال: الدفع نقداً" /></Field>
@@ -807,7 +834,7 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
           <Field label={type === "CREDIT_NOTE" ? "سبب الإشعار الدائن (مطلوب)" : "ملاحظات"}><textarea ref={notesInputRef} rows={2} required={type === "CREDIT_NOTE"} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           {type !== "CREDIT_NOTE" && notesFocused && matchingNoteSuggestions.length > 0 && <div className="note-suggestions" aria-label="ملاحظات متكررة">
             {matchingNoteSuggestions.map((suggestion) =>
-              <button type="button" className="note-suggestion" key={suggestion} onClick={() => selectNoteSuggestion(suggestion)}>{suggestion}</button>)}
+              <button type="button" className="note-suggestion" key={suggestion.id} onClick={() => selectNoteSuggestion(suggestion.text)}>{suggestion.text}</button>)}
           </div>}
         </div>
       </div>
@@ -848,6 +875,14 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
         setNewSuggestionPrice("");
       }
     } finally { setSavingSuggestion(false); }
+  }
+  async function saveNoteSuggestion() {
+    const text = newNoteSuggestion.trim();
+    setSavingNoteSuggestion(true);
+    try {
+      const saved = await onAddNoteSuggestion(text);
+      if (saved) setNewNoteSuggestion("");
+    } finally { setSavingNoteSuggestion(false); }
   }
 }
 

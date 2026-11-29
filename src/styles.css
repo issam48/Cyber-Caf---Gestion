@@ -232,6 +232,15 @@ button { cursor: pointer; }
 .service-suggestion-fields .field { gap: 5px; }
 .service-suggestion-fields .field input, .service-suggestion-fields .button { min-height: 34px; }
 .suggestion-help { display: block; margin-top: 8px; color: #8793a1; font-size: 10px; }
+.note-suggestion-manager { margin-top: 12px; padding: 12px; border: 1px solid #edf0f3; border-radius: 8px; background: #fbfcfd; }
+.note-suggestion-manager .section-label { margin-bottom: 9px; }
+.note-suggestion-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.note-suggestion-fields .field { gap: 5px; }
+.note-suggestion-fields textarea { resize: vertical; }
+.note-suggestion-fields .button { min-height: 34px; }
+.saved-note-suggestions { display: grid; gap: 5px; margin-top: 8px; }
+.saved-note-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: #f4f7f8; color: #506074; font-size: 10px; }
+.saved-note-row span { flex: 1; line-height: 1.5; }
 .document-bottom { display: grid; grid-template-columns: 1fr minmax(210px, .65fr); gap: 18px; margin-top: 14px; }
 .document-extra { display: grid; gap: 10px; }
 .document-extra .field { gap: 5px; }

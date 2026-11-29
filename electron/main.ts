@@ -183,6 +183,9 @@ function registerHandlers(): void {
   ipcMain.handle("sequences:save", (_event, values) => service.saveSequences(values));
   ipcMain.handle("service-suggestions:list", () => service.listServiceSuggestions());
   ipcMain.handle("service-suggestions:save", (_event, value) => service.saveServiceSuggestion(value));
+  ipcMain.handle("note-suggestions:list", () => service.listNoteSuggestions());
+  ipcMain.handle("note-suggestions:save", (_event, text) => service.saveNoteSuggestion(text));
+  ipcMain.handle("note-suggestions:delete", (_event, id) => service.deleteNoteSuggestion(id));
   ipcMain.handle("image:choose", async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {
       properties: ["openFile"], filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }],

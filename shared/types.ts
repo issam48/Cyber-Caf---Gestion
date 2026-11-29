@@ -112,6 +112,12 @@ export interface ServiceSuggestionRecord {
   created_at: string;
 }
 
+export interface NoteSuggestionRecord {
+  id: number;
+  text: string;
+  created_at: string;
+}
+
 export interface DocumentFilters {
   search: string;
   type: DocumentType | "";
@@ -167,6 +173,9 @@ export interface AppApi {
   saveSequences(values: Array<{ type: DocumentType; prefix: string; start_number: number }>): Promise<void>;
   listServiceSuggestions(): Promise<ServiceSuggestionRecord[]>;
   saveServiceSuggestion(value: Pick<ServiceSuggestionRecord, "description" | "unit_price">): Promise<ServiceSuggestionRecord>;
+  listNoteSuggestions(): Promise<NoteSuggestionRecord[]>;
+  saveNoteSuggestion(text: string): Promise<NoteSuggestionRecord>;
+  deleteNoteSuggestion(id: number): Promise<void>;
   chooseImage(): Promise<string | null>;
   listCustomers(search: string): Promise<Customer[]>;
   saveCustomer(value: Partial<Customer>): Promise<Customer>;

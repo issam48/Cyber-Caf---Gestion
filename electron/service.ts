@@ -14,6 +14,7 @@ import type {
   FileCategoryRecord,
   ManagedFileExtension,
   ManagedFileRecord,
+  NoteSuggestionRecord,
   ServiceSuggestionRecord,
   TaxSettings,
 } from "../shared/types";
@@ -126,6 +127,32 @@ export class BusinessService {
     ).get(description) as ServiceSuggestionRecord | undefined;
     if (!suggestion) throw new Error("تعذر حفظ اقتراح الخدمة.");
     return suggestion;
+  }
+
+  listNoteSuggestions(): NoteSuggestionRecord[] {
+    return this.context.db.prepare(
+      "SELECT id,text,created_at FROM note_suggestions ORDER BY text COLLATE NOCASE",
+    ).all() as NoteSuggestionRecord[];
+  }
+
+  saveNoteSuggestion(text: string): NoteSuggestionRecord {
+    const normalized = text.trim();
+    if (!normalized || normalized.length > 500 || /[\u0000-\u001f]/.test(normalized)) {
+      throw new Error("نص الملاحظة مطلوب ويجب ألا يتجاوز 500 حرف.");
+    }
+    this.context.db.prepare(
+      "INSERT INTO note_suggestions(text,created_at) VALUES(?,?) ON CONFLICT(text) DO NOTHING",
+    ).run(normalized, now());
+    const suggestion = this.context.db.prepare(
+      "SELECT id,text,created_at FROM note_suggestions WHERE text=? COLLATE NOCASE",
+    ).get(normalized) as NoteSuggestionRecord | undefined;
+    if (!suggestion) throw new Error("تعذر حفظ الملاحظة المتكررة.");
+    return suggestion;
+  }
+
+  deleteNoteSuggestion(id: number): void {
+    if (!Number.isInteger(id) || id <= 0) throw new Error("معرّف الملاحظة غير صحيح.");
+    this.context.db.prepare("DELETE FROM note_suggestions WHERE id=?").run(id);
   }
 
   listCustomers(search: string): Customer[] {

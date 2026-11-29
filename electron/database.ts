@@ -76,6 +76,11 @@ CREATE TABLE IF NOT EXISTS service_suggestions (
   unit_price REAL NOT NULL CHECK (unit_price >= 0),
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS note_suggestions (
+  id INTEGER PRIMARY KEY,
+  text TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS document_relations (
   id INTEGER PRIMARY KEY, source_document_id INTEGER NOT NULL REFERENCES documents(id),
   target_document_id INTEGER NOT NULL REFERENCES documents(id),
@@ -160,7 +165,7 @@ export function openDatabase(userDataPath: string): DatabaseContext {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   const version = db.pragma("user_version", { simple: true }) as number;
-  if (version > 6) {
+  if (version > 7) {
     db.close();
     throw new Error(`قاعدة البيانات بإصدار أحدث غير مدعوم: ${version}.`);
   }
@@ -170,7 +175,7 @@ export function openDatabase(userDataPath: string): DatabaseContext {
     if (!documentColumns.some((column) => column.name === "deleted_at")) {
       db.exec("ALTER TABLE documents ADD COLUMN deleted_at TEXT");
     }
-    db.pragma("user_version = 6");
+    db.pragma("user_version = 7");
   });
   migrate();
   const insertSequence = db.prepare(
