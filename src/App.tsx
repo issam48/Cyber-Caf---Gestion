@@ -29,6 +29,22 @@ const money = (n: number) => new Intl.NumberFormat("fr-FR", { minimumFractionDig
 const dateToday = () => new Date().toISOString().slice(0, 10);
 const emptyLine = (): LineDraft => ({ description: "", quantity: 1, unit_price: 0, discount: 0, tax_rate: null });
 const customerBlank = () => ({ name: "", address: "", phone: "", email: "", nif: "", notes: "" });
+const frequentServices = {
+  surveillance: [
+    "Fourniture et installation d’une caméra de vidéosurveillance",
+    "Installation et configuration d’un système de vidéosurveillance",
+    "Câblage et raccordement du système de vidéosurveillance",
+    "Configuration de l’accès à distance aux caméras",
+    "Maintenance préventive du système de vidéosurveillance",
+  ],
+  fireSafety: [
+    "Fourniture et installation d’un détecteur de fumée",
+    "Installation et mise en service d’un système de détection incendie",
+    "Câblage et raccordement du système d’alarme incendie",
+    "Fourniture et installation d’une sirène d’alarme incendie",
+    "Maintenance et vérification du système de détection incendie",
+  ],
+};
 
 export function App() {
   const [page, setPage] = useState<Page>("dashboard");
@@ -705,6 +721,19 @@ function DocumentForm({ tax, customers, documents, initialDocument, relatedDocum
         {tax.enabled && <input aria-label="نسبة TVA" type="number" min="0" max="100" step="0.01" placeholder={tax.default_rate === null ? "—" : String(tax.default_rate)} value={item.tax_rate ?? ""} onChange={(e) => updateLine(index, { tax_rate: e.target.value === "" ? null : Number(e.target.value) })} />}
         <button type="button" className="icon-button danger-icon" aria-label="حذف البند" disabled={items.length === 1} onClick={() => setItems(items.filter((_, i) => i !== index))}><Trash2 size={16} /></button>
       </div>)}
+      <Field label="خدمات متكررة (بالفرنسية)">
+        <select aria-label="إضافة خدمة متكررة" value="" onChange={(event) => {
+          if (event.target.value) addFrequentService(event.target.value);
+        }}>
+          <option value="">اختر خدمة لإضافتها…</option>
+          <optgroup label="Vidéosurveillance">
+            {frequentServices.surveillance.map((service) => <option key={service} value={service}>{service}</option>)}
+          </optgroup>
+          <optgroup label="Sécurité incendie">
+            {frequentServices.fireSafety.map((service) => <option key={service} value={service}>{service}</option>)}
+          </optgroup>
+        </select>
+      </Field>
       <button type="button" className="add-line" onClick={() => setItems([...items, emptyLine()])}><CirclePlus size={15} /> إضافة بند</button>
     </div>
     <div className="document-bottom">
@@ -721,6 +750,13 @@ function DocumentForm({ tax, customers, documents, initialDocument, relatedDocum
   </Modal>;
   function updateLine(index: number, patch: Partial<LineDraft>) {
     setItems((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item));
+  }
+  function addFrequentService(description: string) {
+    setItems((current) => {
+      const emptyIndex = current.findIndex((item) => !item.description.trim());
+      if (emptyIndex === -1) return [...current, { ...emptyLine(), description }];
+      return current.map((item, index) => index === emptyIndex ? { ...item, description } : item);
+    });
   }
 }
 
