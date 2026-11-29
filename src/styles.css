@@ -235,6 +235,12 @@ button { cursor: pointer; }
 .document-bottom { display: grid; grid-template-columns: 1fr minmax(210px, .65fr); gap: 18px; margin-top: 14px; }
 .document-extra { display: grid; gap: 10px; }
 .document-extra .field { gap: 5px; }
+.document-notes-field { display: grid; gap: 7px; }
+.note-suggestions { display: grid; gap: 6px; }
+.note-suggestions>small { color: #8793a1; font-size: 10px; }
+.note-suggestion-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.note-suggestion { padding: 5px 8px; border: 1px solid #e3e9ee; border-radius: 6px; color: #506074; background: #fff; font-size: 10px; text-align: left; }
+.note-suggestion:hover { border-color: #9dc9c2; color: #18776e; background: #f7fbfa; }
 .totals-box { align-self: start; padding: 11px 13px; border-radius: 8px; background: #f6f9fa; }
 .totals-box>div, .preview-totals>div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; color: #6c7b8d; font-size: 11px; }
 .totals-box b, .preview-totals b { color: #35465a; }

@@ -45,6 +45,13 @@ const frequentServices = {
     "Maintenance et vérification du système de détection incendie",
   ],
 };
+const frequentNotes = [
+  "Merci pour votre confiance.",
+  "Nous restons à votre disposition pour toute information complémentaire.",
+  "Les prix sont exprimés en dinars algériens (DZD).",
+  "La date d’intervention sera fixée d’un commun accord.",
+  "La garantie est applicable selon les conditions du fabricant.",
+];
 
 export function App() {
   const [page, setPage] = useState<Page>("dashboard");
@@ -765,7 +772,14 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
     <div className="document-bottom">
       <div className="document-extra">
         <Field label="شروط الدفع"><input value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} placeholder="مثال: الدفع نقداً" /></Field>
-        <Field label={type === "CREDIT_NOTE" ? "سبب الإشعار الدائن (مطلوب)" : "ملاحظات"}><textarea rows={2} required={type === "CREDIT_NOTE"} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <div className="document-notes-field">
+          <Field label={type === "CREDIT_NOTE" ? "سبب الإشعار الدائن (مطلوب)" : "ملاحظات"}><textarea rows={2} required={type === "CREDIT_NOTE"} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+          {type !== "CREDIT_NOTE" && <div className="note-suggestions">
+            <small>ملاحظات مقترحة بالفرنسية</small>
+            <div className="note-suggestion-options">{frequentNotes.map((suggestion) =>
+              <button type="button" className="note-suggestion" key={suggestion} onClick={() => addNoteSuggestion(suggestion)}>{suggestion}</button>)}</div>
+          </div>}
+        </div>
       </div>
       <div className="totals-box"><div><span>Total HT</span><b>{money(totals.ht)} دج</b></div>{tax.enabled && <div><span>TVA</span><b>{money(totals.tax)} دج</b></div>}<div className="grand-total"><span>{tax.enabled ? "Total TTC" : "المجموع النهائي"}</span><b>{money(totals.ttc)} دج</b></div></div>
     </div>
@@ -782,6 +796,13 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
     updateLine(index, suggestion
       ? { description, unit_price: suggestion.unit_price }
       : { description });
+  }
+  function addNoteSuggestion(suggestion: string) {
+    setNotes((current) => {
+      const trimmed = current.trim();
+      if (trimmed.split(/\r?\n/).includes(suggestion)) return current;
+      return trimmed ? `${trimmed}\n${suggestion}` : suggestion;
+    });
   }
   async function saveSuggestion() {
     const description = newSuggestionDescription.trim();
