@@ -259,12 +259,16 @@ export function App() {
     await run(() => window.appApi.openDocumentWord(id), "تم فتح المستند في تطبيق Word الافتراضي.");
   }
 
-  const counts = useMemo(() => ({
-    invoices: documents.filter((d) => d.type === "INVOICE").length,
-    open: documents.filter((d) => d.type === "INVOICE" && d.balance > 0.005 && d.status !== "CANCELLED").length,
-    customers: customers.length,
-    due: documents.filter((d) => d.type === "INVOICE" && d.status !== "CANCELLED").reduce((sum, d) => sum + d.balance, 0),
-  }), [documents, customers]);
+  const counts = useMemo(() => {
+    const confirmedInvoices = documents.filter((document) =>
+      document.type === "INVOICE" && document.status === "ISSUED");
+    return {
+      invoices: documents.filter((document) => document.type === "INVOICE").length,
+      open: confirmedInvoices.filter((document) => document.balance > 0.005).length,
+      customers: customers.length,
+      due: confirmedInvoices.reduce((sum, document) => sum + Math.max(document.balance, 0), 0),
+    };
+  }, [documents, customers]);
 
   const nav: Array<{ key: Page; label: string; icon: typeof Gauge }> = [
     { key: "dashboard", label: "الرئيسية", icon: Gauge },
