@@ -167,6 +167,25 @@ export interface DailyIncomeRecord {
   updated_at: string;
 }
 
+export interface DailyExpenseRecord {
+  id: number;
+  business_date: string;
+  name: string;
+  amount: number;
+  expense_type: "GENERAL" | "SHOP";
+  created_at: string;
+}
+
+export interface IncomeReportRecord {
+  date: string;
+  opening: number;
+  closing: number;
+  revenue: number;
+  expenses: number;
+  shop_expenses: number;
+  net: number;
+}
+
 export interface AppApi {
   getBusinessSettings(): Promise<BusinessSettings>;
   saveBusinessSettings(value: BusinessSettings): Promise<BusinessSettings>;
@@ -213,6 +232,10 @@ export interface AppApi {
   openFile(id: number): Promise<void>;
   listDailyIncome(): Promise<DailyIncomeRecord[]>;
   saveDailyIncome(value: Pick<DailyIncomeRecord, "business_date" | "opening_amount" | "closing_amount" | "revenue_amount" | "expenses_amount" | "shop_expenses_amount">): Promise<DailyIncomeRecord>;
+  listDailyExpenses(date: string): Promise<DailyExpenseRecord[]>;
+  addDailyExpense(value: Pick<DailyExpenseRecord, "business_date" | "name" | "amount" | "expense_type">): Promise<DailyExpenseRecord>;
+  deleteDailyExpense(id: number): Promise<void>;
+  exportIncomeReport(from: string, to: string, format: "xlsx" | "docx"): Promise<string | null>;
 }
 
 declare global {

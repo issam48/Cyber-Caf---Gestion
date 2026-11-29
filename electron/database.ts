@@ -147,6 +147,15 @@ CREATE TABLE IF NOT EXISTS daily_income (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_daily_income_date ON daily_income(business_date DESC);
+CREATE TABLE IF NOT EXISTS daily_expenses (
+  id INTEGER PRIMARY KEY,
+  business_date TEXT NOT NULL,
+  name TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  expense_type TEXT NOT NULL CHECK (expense_type IN ('GENERAL', 'SHOP')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_daily_expenses_date ON daily_expenses(business_date DESC);
 `;
 
 export interface DatabaseContext {
@@ -168,7 +177,7 @@ export function openDatabase(userDataPath: string): DatabaseContext {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   const version = db.pragma("user_version", { simple: true }) as number;
-  if (version > 8) {
+  if (version > 9) {
     db.close();
     throw new Error(`قاعدة البيانات بإصدار أحدث غير مدعوم: ${version}.`);
   }
@@ -193,7 +202,7 @@ export function openDatabase(userDataPath: string): DatabaseContext {
       expenses_amount = 0,
       shop_expenses_amount = 0,
       daily_income = closing_amount - opening_amount`);
-    db.pragma("user_version = 8");
+    db.pragma("user_version = 9");
   });
   migrate();
   const insertSequence = db.prepare(

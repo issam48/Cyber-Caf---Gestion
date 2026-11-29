@@ -7,6 +7,8 @@ import { openDatabase, type DatabaseContext } from "./database";
 import { createAutomaticBackup, createBackupFolder, restoreDatabaseBackup } from "./backup";
 import { BusinessService } from "./service";
 import { createWordDocument, type WordDocumentImage } from "./word-export";
+import ExcelJS from "exceljs";
+import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import type { BusinessSettings, DocumentRecord } from "../shared/types";
 
 let context: DatabaseContext;
@@ -278,6 +280,78 @@ function registerHandlers(): void {
   });
   ipcMain.handle("income:list", () => service.listDailyIncome());
   ipcMain.handle("income:save", (_event, value) => service.saveDailyIncome(value));
+  ipcMain.handle("income-expenses:list", (_event, date: string) => service.listDailyExpenses(date));
+  ipcMain.handle("income-expenses:add", (_event, value) => service.addDailyExpense(value));
+  ipcMain.handle("income-expenses:delete", (_event, id: number) => service.deleteDailyExpense(id));
+  ipcMain.handle("income:export", async (_event, from: string, to: string, format: "xlsx" | "docx") => {
+    const rows = service.getIncomeReport(from, to);
+    const expenses = service.getExpenseReport(from, to);
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow!, {
+      title: format === "xlsx" ? "Exporter le rapport Excel" : "Exporter le rapport Word",
+      defaultPath: `rapport-revenus-${from}-${to}.${format}`,
+      filters: [{ name: format === "xlsx" ? "Excel" : "Word", extensions: [format] }],
+    });
+    if (canceled || !filePath) return null;
+
+    if (format === "xlsx") {
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Revenus et dépenses");
+      sheet.columns = [
+        { header: "Date", key: "date", width: 14 },
+        { header: "Ouverture", key: "opening", width: 16 },
+        { header: "Fermeture", key: "closing", width: 16 },
+        { header: "Revenus", key: "revenue", width: 16 },
+        { header: "Dépenses", key: "expenses", width: 16 },
+        { header: "Dépenses du local", key: "shop_expenses", width: 20 },
+        { header: "Revenu net", key: "net", width: 16 },
+      ];
+      rows.forEach((row) => sheet.addRow(row));
+      sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+      sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166F68" } };
+      sheet.views = [{ state: "frozen", ySplit: 1 }];
+      const expenseSheet = workbook.addWorksheet("Détail des dépenses");
+      expenseSheet.columns = [
+        { header: "Date", key: "business_date", width: 14 },
+        { header: "Nom de la dépense", key: "name", width: 28 },
+        { header: "Montant", key: "amount", width: 16 },
+        { header: "Type", key: "expense_type", width: 18 },
+      ];
+      expenses.forEach((expense) => expenseSheet.addRow({
+        ...expense,
+        expense_type: expense.expense_type === "SHOP" ? "Dépense du local" : "Autre dépense",
+      }));
+      expenseSheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+      expenseSheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166F68" } };
+      expenseSheet.views = [{ state: "frozen", ySplit: 1 }];
+      await workbook.xlsx.writeFile(filePath);
+    } else {
+      const tableRows = [
+        new TableRow({ tableHeader: true, children: ["Date", "Ouverture", "Fermeture", "Revenus", "Dépenses", "Dépenses du local", "Net"].map((text) =>
+          new TableCell({ children: [new Paragraph({ children: [new TextRun({ text, bold: true, color: "FFFFFF" })] })] })) }),
+        ...rows.map((row) => new TableRow({ children: [
+          row.date, row.opening, row.closing, row.revenue, row.expenses, row.shop_expenses, row.net,
+        ].map((value) => new TableCell({ children: [new Paragraph(String(value))] })) })),
+      ];
+      const doc = new Document({ sections: [{ children: [
+        new Paragraph({ children: [new TextRun({ text: "Rapport des revenus et dépenses", bold: true, size: 32, color: "166F68" })] }),
+        new Paragraph(`Période: ${from} au ${to}`),
+        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: tableRows }),
+        new Paragraph({ children: [new TextRun({ text: "Détail des dépenses", bold: true, size: 24, color: "166F68" })] }),
+        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [
+          new TableRow({ tableHeader: true, children: ["Date", "Nom", "Montant", "Type"].map((text) =>
+            new TableCell({ children: [new Paragraph({ children: [new TextRun({ text, bold: true, color: "FFFFFF" })] })] })) }),
+          ...expenses.map((expense) => new TableRow({ children: [
+            expense.business_date,
+            expense.name,
+            expense.amount,
+            expense.expense_type === "SHOP" ? "Dépense du local" : "Autre dépense",
+          ].map((value) => new TableCell({ children: [new Paragraph(String(value))] })) })),
+        ] }),
+      ] }] });
+      fs.writeFileSync(filePath, await Packer.toBuffer(doc));
+    }
+    return filePath;
+  });
 }
 
 app.whenReady().then(() => {

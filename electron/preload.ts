@@ -47,6 +47,10 @@ const api: AppApi = {
   openFile: (id) => ipcRenderer.invoke("files:open", id),
   listDailyIncome: () => ipcRenderer.invoke("income:list"),
   saveDailyIncome: (value) => ipcRenderer.invoke("income:save", value),
+  listDailyExpenses: (date) => ipcRenderer.invoke("income-expenses:list", date),
+  addDailyExpense: (value) => ipcRenderer.invoke("income-expenses:add", value),
+  deleteDailyExpense: (id) => ipcRenderer.invoke("income-expenses:delete", id),
+  exportIncomeReport: (from, to, format) => ipcRenderer.invoke("income:export", from, to, format),
 };
 
 contextBridge.exposeInMainWorld("appApi", api);

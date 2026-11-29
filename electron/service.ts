@@ -6,6 +6,7 @@ import type {
   Customer,
   CustomerSummary,
   DailyIncomeRecord,
+  DailyExpenseRecord,
   DocumentDraft,
   DocumentFilters,
   DocumentItem,
@@ -188,8 +189,15 @@ export class BusinessService {
     const opening = money(value.opening_amount);
     const closing = money(value.closing_amount);
     const revenue = money(value.revenue_amount);
-    const expenses = money(value.expenses_amount);
-    const shopExpenses = money(value.shop_expenses_amount);
+    const expenseRows = this.context.db.prepare(
+      "SELECT expense_type,amount FROM daily_expenses WHERE business_date=?",
+    ).all(date) as Array<{ expense_type: "GENERAL" | "SHOP"; amount: number }>;
+    const expenses = expenseRows.length
+      ? money(expenseRows.filter((row) => row.expense_type === "GENERAL").reduce((sum, row) => sum + row.amount, 0))
+      : money(value.expenses_amount);
+    const shopExpenses = expenseRows.length
+      ? money(expenseRows.filter((row) => row.expense_type === "SHOP").reduce((sum, row) => sum + row.amount, 0))
+      : money(value.shop_expenses_amount);
     const dailyIncome = money(revenue - expenses - shopExpenses);
     this.context.db.prepare(
       `INSERT INTO daily_income(business_date, opening_amount, closing_amount, daily_income,
@@ -206,6 +214,80 @@ export class BusinessService {
     ).get(date) as DailyIncomeRecord | undefined;
     if (!record) throw new Error("تعذر حفظ حساب الدخل اليومي.");
     return record;
+  }
+
+  listDailyExpenses(date: string): DailyExpenseRecord[] {
+    return this.context.db.prepare(
+      "SELECT * FROM daily_expenses WHERE business_date=? ORDER BY created_at DESC,id DESC",
+    ).all(date) as DailyExpenseRecord[];
+  }
+
+  addDailyExpense(value: Pick<DailyExpenseRecord, "business_date" | "name" | "amount" | "expense_type">): DailyExpenseRecord {
+    const date = value.business_date;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("أدخل تاريخاً صحيحاً للمصروف.");
+    const name = value.name.trim();
+    if (!name || name.length > 150) throw new Error("أدخل اسم المصروف بوضوح.");
+    if (typeof value.amount !== "number" || !Number.isFinite(value.amount) || value.amount <= 0) {
+      throw new Error("أدخل مبلغ مصروف صحيحاً.");
+    }
+    if (value.expense_type !== "GENERAL" && value.expense_type !== "SHOP") {
+      throw new Error("اختر نوع المصروف.");
+    }
+    const amount = money(value.amount);
+    const result = this.context.db.prepare(
+      "INSERT INTO daily_expenses(business_date,name,amount,expense_type,created_at) VALUES(?,?,?,?,?)",
+    ).run(date, name, amount, value.expense_type, now());
+    this.refreshIncomeExpenseTotals(date);
+    return this.context.db.prepare("SELECT * FROM daily_expenses WHERE id=?").get(result.lastInsertRowid) as DailyExpenseRecord;
+  }
+
+  deleteDailyExpense(id: number): void {
+    const expense = this.context.db.prepare(
+      "SELECT business_date FROM daily_expenses WHERE id=?",
+    ).get(id) as { business_date: string } | undefined;
+    if (!expense) throw new Error("المصروف غير موجود.");
+    this.context.db.prepare("DELETE FROM daily_expenses WHERE id=?").run(id);
+    this.refreshIncomeExpenseTotals(expense.business_date);
+  }
+
+  private refreshIncomeExpenseTotals(date: string): void {
+    const record = this.context.db.prepare(
+      "SELECT * FROM daily_income WHERE business_date=?",
+    ).get(date) as DailyIncomeRecord | undefined;
+    if (!record) return;
+    const rows = this.context.db.prepare(
+      "SELECT expense_type,amount FROM daily_expenses WHERE business_date=?",
+    ).all(date) as Array<{ expense_type: "GENERAL" | "SHOP"; amount: number }>;
+    const expenses = money(rows.filter((row) => row.expense_type === "GENERAL").reduce((sum, row) => sum + row.amount, 0));
+    const shopExpenses = money(rows.filter((row) => row.expense_type === "SHOP").reduce((sum, row) => sum + row.amount, 0));
+    this.context.db.prepare(
+      `UPDATE daily_income SET expenses_amount=?,shop_expenses_amount=?,
+       daily_income=?,updated_at=? WHERE business_date=?`,
+    ).run(expenses, shopExpenses, money(record.revenue_amount - expenses - shopExpenses), now(), date);
+  }
+
+  getIncomeReport(from: string, to: string): Array<{
+    date: string; opening: number; closing: number; revenue: number; expenses: number; shop_expenses: number; net: number;
+  }> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
+      throw new Error("حدد فترة تقرير صحيحة.");
+    }
+    return this.context.db.prepare(
+      `SELECT business_date AS date, opening_amount AS opening, closing_amount AS closing,
+        revenue_amount AS revenue, expenses_amount AS expenses,
+        shop_expenses_amount AS shop_expenses, daily_income AS net
+       FROM daily_income WHERE business_date >= ? AND business_date <= ? ORDER BY business_date`,
+    ).all(from, to) as Array<{
+      date: string; opening: number; closing: number; revenue: number; expenses: number; shop_expenses: number; net: number;
+    }>;
+  }
+
+  getExpenseReport(from: string, to: string): DailyExpenseRecord[] {
+    return this.context.db.prepare(
+      `SELECT * FROM daily_expenses
+       WHERE business_date >= ? AND business_date <= ?
+       ORDER BY business_date DESC,created_at DESC`,
+    ).all(from, to) as DailyExpenseRecord[];
   }
 
   saveCustomer(value: Partial<Customer>): Customer {
