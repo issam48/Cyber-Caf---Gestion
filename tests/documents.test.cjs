@@ -224,13 +224,15 @@ test("daily income is calculated from opening and closing values and updates one
 
 test("issued documents export as a valid DOCX archive", async () => {
   const { service } = setup();
-  const invoice = service.saveDocument(draft("INVOICE"));
+  const invoice = service.saveDocument(draft("INVOICE", { notes: "Texte de note en couleur normale." }));
   const output = await createWordDocument(invoice);
   assert.equal(output.subarray(0, 2).toString("ascii"), "PK");
   const contents = unzipSync(output);
   assert.ok(contents["[Content_Types].xml"]);
   const documentXml = Buffer.from(contents["word/document.xml"]).toString("utf8");
   assert.match(documentXml, /FACTURE/);
+  assert.match(documentXml, /Notes/);
+  assert.match(documentXml, /Texte de note en couleur normale\./);
   assert.match(documentXml, /ليلى بن صالح/);
   assert.match(documentXml, /w:bidi/);
 });

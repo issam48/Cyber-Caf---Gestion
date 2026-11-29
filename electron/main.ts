@@ -78,6 +78,7 @@ function renderDocument(document: DocumentRecord): string {
     th,td{border:1px solid #dce4e8;padding:8px;vertical-align:top}td:nth-child(n+2){text-align:end}
     .summary{width:45%;margin-inline-start:auto}.summary td{border:0;border-bottom:1px solid #e6eaed}
     .total{font-weight:bold;font-size:15px;color:#166f68}.foot{border-top:1px solid #ccd5dc;margin-top:40px;padding-top:12px;display:flex;justify-content:space-between}
+    .notes{margin-top:22px}.notes h2{margin:0 0 7px;color:#166f68;font-size:15px}.notes p{margin:0;color:#1b2737;line-height:1.6;white-space:pre-wrap}
     .signature{max-width:120px;max-height:75px;object-fit:contain}.arabic{direction:auto;unicode-bidi:plaintext}
     </style></head><body>
     <header class="head"><div class="brand">${logo}<div><strong>${escapeHtml(business.name)}</strong><div class="muted">${escapeHtml(business.address)}<br>${escapeHtml(business.phone)} ${escapeHtml(business.email)}</div></div></div>
@@ -94,7 +95,8 @@ function renderDocument(document: DocumentRecord): string {
     ${tax.enabled ? `<tr><td>TVA</td><td>${moneyFormat(document.total_tax)} DZD</td></tr>` : ""}
     <tr class="total"><td>Total ${tax.enabled ? "TTC" : ""}</td><td>${moneyFormat(document.total_ttc)} DZD</td></tr>
     ${document.type === "INVOICE" ? `<tr><td>Payé</td><td>${moneyFormat(document.paid_amount)} DZD</td></tr><tr><td>Reste à payer</td><td>${moneyFormat(document.balance)} DZD</td></tr>` : ""}</tbody></table>
-    <div>${escapeHtml(document.notes)}</div><footer class="foot"><div>${escapeHtml(business.footer)}<br>${escapeHtml(business.bank_info)}</div><div>Signature et cachet<br>${signature}</div></footer>
+    ${document.notes ? `<section class="notes"><h2>Notes</h2><p>${escapeHtml(document.notes)}</p></section>` : ""}
+    <footer class="foot"><div>${escapeHtml(business.footer)}<br>${escapeHtml(business.bank_info)}</div><div>Signature et cachet<br>${signature}</div></footer>
     </body></html>`;
 }
 

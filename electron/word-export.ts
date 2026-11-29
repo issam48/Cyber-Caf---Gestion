@@ -215,7 +215,10 @@ export async function createWordDocument(
     ],
   })), [6500, 3500]));
 
-  if (document.notes) children.push(paragraph(document.notes));
+  if (document.notes) {
+    children.push(paragraph("Notes", { bold: true, color: teal, size: 12 }));
+    children.push(paragraph(document.notes));
+  }
   if (document.status === "CANCELLED" && document.cancel_reason) {
     children.push(paragraph(`Document annulé: ${document.cancel_reason}`, { bold: true, color: "B94A48" }));
   }

@@ -262,6 +262,9 @@ button { cursor: pointer; }
 .preview-table td:first-child { text-align: left; unicode-bidi: plaintext; }
 .preview-totals { width: 48%; margin: 14px 0 0 auto; }
 .preview-totals>div { border-bottom: 1px solid #e9edef; }
+.preview-notes { margin-top: 16px; }
+.preview-notes h3 { margin: 0 0 6px; color: #18776e; font-size: 12px; }
+.preview-notes p { margin: 0; color: #324255; line-height: 1.6; white-space: pre-wrap; }
 .preview-footer { display: flex; justify-content: space-between; margin-top: 23px; padding-top: 10px; border-top: 1px solid #dce3e6; line-height: 1.6; }
 .text-danger { margin-top: 11px; padding: 5px 0; border: 0; color: #bd5050; background: transparent; font-size: 10px; }
 .history-panel { margin-top: 13px; padding: 12px; border-radius: 8px; background: #f9fafb; }
