@@ -283,6 +283,10 @@ function registerHandlers(): void {
   ipcMain.handle("income-expenses:list", (_event, date: string) => service.listDailyExpenses(date));
   ipcMain.handle("income-expenses:add", (_event, value) => service.addDailyExpense(value));
   ipcMain.handle("income-expenses:delete", (_event, id: number) => service.deleteDailyExpense(id));
+  ipcMain.handle("income:opening-save", (_event, date: string, amount: number) => service.saveDailyOpening(date, amount));
+  ipcMain.handle("income:closing-save", (_event, date: string, amount: number) => service.finalizeDailyIncome(date, amount));
+  ipcMain.handle("expense-categories:list", () => service.listExpenseCategories());
+  ipcMain.handle("expense-categories:add", (_event, name: string) => service.addExpenseCategory(name));
   ipcMain.handle("income:export", async (_event, from: string, to: string, format: "xlsx" | "docx") => {
     const rows = service.getIncomeReport(from, to);
     const expenses = service.getExpenseReport(from, to);
@@ -314,6 +318,7 @@ function registerHandlers(): void {
         { header: "Date", key: "business_date", width: 14 },
         { header: "Nom de la dépense", key: "name", width: 28 },
         { header: "Montant", key: "amount", width: 16 },
+        { header: "Catégorie", key: "category_name", width: 20 },
         { header: "Type", key: "expense_type", width: 18 },
       ];
       expenses.forEach((expense) => expenseSheet.addRow({
@@ -338,12 +343,13 @@ function registerHandlers(): void {
         new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: tableRows }),
         new Paragraph({ children: [new TextRun({ text: "Détail des dépenses", bold: true, size: 24, color: "166F68" })] }),
         new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [
-          new TableRow({ tableHeader: true, children: ["Date", "Nom", "Montant", "Type"].map((text) =>
+          new TableRow({ tableHeader: true, children: ["Date", "Nom", "Montant", "Catégorie", "Type"].map((text) =>
             new TableCell({ children: [new Paragraph({ children: [new TextRun({ text, bold: true, color: "FFFFFF" })] })] })) }),
           ...expenses.map((expense) => new TableRow({ children: [
             expense.business_date,
             expense.name,
             expense.amount,
+            expense.category_name ?? "Sans catégorie",
             expense.expense_type === "SHOP" ? "Dépense du local" : "Autre dépense",
           ].map((value) => new TableCell({ children: [new Paragraph(String(value))] })) })),
         ] }),

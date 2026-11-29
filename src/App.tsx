@@ -8,7 +8,7 @@ import {
 import type {
   BusinessSettings, Customer, CustomerSummary, DailyIncomeRecord, DocumentDraft, DocumentFilters, DocumentItem,
   DocumentRecord, DocumentType, FileCategoryRecord, ManagedFileRecord, NoteSuggestionRecord, ServiceSuggestionRecord, TaxSettings,
-  DailyExpenseRecord,
+  DailyExpenseRecord, ExpenseCategoryRecord,
 } from "../shared/types";
 
 type Page = "dashboard" | "documents" | "customers" | "income" | "shop" | "tax" | "backup" | "files";
@@ -457,6 +457,9 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
   const [expenseName, setExpenseName] = useState("");
   const [expenseAmount, setExpenseAmount] = useState("");
   const [expenseType, setExpenseType] = useState<"GENERAL" | "SHOP">("SHOP");
+  const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryRecord[]>([]);
+  const [expenseCategoryId, setExpenseCategoryId] = useState("");
+  const [newExpenseCategory, setNewExpenseCategory] = useState("");
   const [reportFrom, setReportFrom] = useState(() => selectedDate.slice(0, 7) + "-01");
   const [reportTo, setReportTo] = useState(selectedDate);
   const [saving, setSaving] = useState(false);
@@ -477,9 +480,11 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
   }
 
   useEffect(() => {
-    Promise.all([window.appApi.listDailyIncome(), window.appApi.listDailyExpenses(selectedDate)]).then(([items, expenses]) => {
+    Promise.all([window.appApi.listDailyIncome(), window.appApi.listDailyExpenses(selectedDate), window.appApi.listExpenseCategories()]).then(([items, expenses, categories]) => {
       setRecords(items);
       setExpenseRecords(expenses);
+      setExpenseCategories(categories);
+      setExpenseCategoryId((current) => current || String(categories[0]?.id ?? ""));
       const current = items.find((record) => record.business_date === selectedDate);
       if (current) {
         setOpeningAmount(String(current.opening_amount));
@@ -501,29 +506,40 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
   }
 
   async function save() {
-    if (!selectedDate || openingAmount === "" || closingAmount === "" ||
-        revenueAmount === "" ||
-        [opening, closing, revenue].some((amount) => !Number.isFinite(amount) || amount < 0)) {
-      onError("أدخل جميع مبالغ الدخل والموجود بشكل صحيح.");
+    if (!selectedDate || openingAmount === "" || !Number.isFinite(opening) || opening < 0) {
+      onError("أدخل الموجود في بداية اليوم بشكل صحيح.");
       return;
     }
     setSaving(true);
     try {
-      const saved = await window.appApi.saveDailyIncome({
-        business_date: selectedDate,
-        opening_amount: opening,
-        closing_amount: closing,
-        revenue_amount: revenue,
-        expenses_amount: expenses,
-        shop_expenses_amount: shopExpenses,
-      });
+      const saved = await window.appApi.saveDailyOpening(selectedDate, opening);
       setRecords((items) => [saved, ...items.filter((item) => item.business_date !== saved.business_date)]
         .sort((a, b) => b.business_date.localeCompare(a.business_date)).slice(0, 366));
       setOpeningAmount(String(saved.opening_amount));
       setClosingAmount(String(saved.closing_amount));
-      setRevenueAmount(String(saved.revenue_amount));
       onError("");
-      onNotice("تم حفظ حساب دخل اليوم.");
+      onNotice("تم حفظ موجود بداية اليوم.");
+    } catch (reason) {
+      onError(getErrorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function finalizeDay() {
+    if (!selectedDate || closingAmount === "" || !Number.isFinite(closing) || closing < 0) {
+      onError("أدخل الموجود في نهاية اليوم بشكل صحيح.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await window.appApi.finalizeDailyIncome(selectedDate, closing);
+      setRecords((items) => [saved, ...items.filter((item) => item.business_date !== saved.business_date)]
+        .sort((a, b) => b.business_date.localeCompare(a.business_date)).slice(0, 366));
+      setClosingAmount(String(saved.closing_amount));
+      setRevenueAmount(String(saved.revenue_amount));
+      onNotice("تم إنهاء اليوم وحساب المدخول تلقائياً.");
+      onError("");
     } catch (reason) {
       onError(getErrorMessage(reason));
     } finally {
@@ -555,8 +571,8 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
   const monthlyTotals = totalsFor(monthStart, monthEnd);
 
   async function addExpense() {
-    if (!expenseName.trim() || expenseAmount === "" || Number(expenseAmount) <= 0) {
-      onError("أدخل اسم المصروف ومبلغاً صحيحاً.");
+    if (!expenseName.trim() || expenseAmount === "" || Number(expenseAmount) <= 0 || !expenseCategoryId) {
+      onError("أدخل اسم المصروف والمبلغ وتصنيفه.");
       return;
     }
     try {
@@ -565,6 +581,7 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
         name: expenseName.trim(),
         amount: Number(expenseAmount),
         expense_type: expenseType,
+        category_id: Number(expenseCategoryId),
       });
       setExpenseRecords((current) => [saved, ...current]);
       setExpenseName("");
@@ -574,7 +591,9 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
         const nextGeneral = [...expenseRecords, saved].filter((expense) => expense.expense_type === "GENERAL").reduce((sum, expense) => sum + expense.amount, 0);
         const nextShop = [...expenseRecords, saved].filter((expense) => expense.expense_type === "SHOP").reduce((sum, expense) => sum + expense.amount, 0);
         setRecords((items) => items.map((record) => record.business_date === selectedDate
-          ? { ...record, expenses_amount: nextGeneral, shop_expenses_amount: nextShop, daily_income: record.revenue_amount - nextGeneral - nextShop }
+          ? { ...record, expenses_amount: nextGeneral, shop_expenses_amount: nextShop,
+              revenue_amount: record.closed_at ? Math.max(0, record.closing_amount - record.opening_amount + nextGeneral + nextShop) : record.revenue_amount,
+              daily_income: record.closing_amount - record.opening_amount }
           : record));
       }
       onNotice("تمت إضافة المصروف.");
@@ -592,9 +611,26 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
       const nextGeneral = remaining.filter((expense) => expense.expense_type === "GENERAL").reduce((sum, expense) => sum + expense.amount, 0);
       const nextShop = remaining.filter((expense) => expense.expense_type === "SHOP").reduce((sum, expense) => sum + expense.amount, 0);
       setRecords((items) => items.map((record) => record.business_date === selectedDate
-        ? { ...record, expenses_amount: nextGeneral, shop_expenses_amount: nextShop, daily_income: record.revenue_amount - nextGeneral - nextShop }
+        ? { ...record, expenses_amount: nextGeneral, shop_expenses_amount: nextShop,
+            revenue_amount: record.closed_at ? Math.max(0, record.closing_amount - record.opening_amount + nextGeneral + nextShop) : record.revenue_amount,
+            daily_income: record.closing_amount - record.opening_amount }
         : record));
       onNotice("تم حذف المصروف.");
+    } catch (reason) {
+      onError(getErrorMessage(reason));
+    }
+  }
+
+  async function addExpenseCategory() {
+    const name = newExpenseCategory.trim();
+    if (!name) return;
+    try {
+      const saved = await window.appApi.addExpenseCategory(name);
+      setExpenseCategories((current) => [...current.filter((item) => item.id !== saved.id), saved]
+        .sort((a, b) => a.sort_order - b.sort_order));
+      setExpenseCategoryId(String(saved.id));
+      setNewExpenseCategory("");
+      onNotice("تمت إضافة تصنيف المصروف.");
     } catch (reason) {
       onError(getErrorMessage(reason));
     }
@@ -638,7 +674,10 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
         <Field label="التاريخ"><input type="date" value={selectedDate} onChange={(event) => chooseDate(event.target.value)} /></Field>
         {amountField("الموجود في بداية اليوم (دج)", openingAmount, setOpeningAmount, "الموجود في بداية اليوم")}
         {amountField("الموجود في نهاية اليوم (دج)", closingAmount, setClosingAmount, "الموجود في نهاية اليوم")}
-        {amountField("المدخول اليومي (دج)", revenueAmount, setRevenueAmount, "المدخول اليومي")}
+      </div>
+      <div className="opening-closing-actions">
+        <button type="button" className="button outline" onClick={() => void save()} disabled={saving || openingAmount === ""}><Save size={15} /> حفظ/تعديل موجود البداية</button>
+        <button type="button" className="button primary" onClick={() => void finalizeDay()} disabled={saving || closingAmount === ""}><Check size={15} /> حفظ الموجود النهائي وحساب الدخل</button>
       </div>
       <div className="expense-entry">
         <div className="section-label"><ReceiptText size={16} /> تسجيل المصروفات</div>
@@ -646,12 +685,17 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
           <Field label="اسم المصروف"><input value={expenseName} onChange={(event) => setExpenseName(event.target.value)} placeholder="مثال: كهرباء، إنترنت، مستلزمات" /></Field>
           <Field label="المبلغ (دج)"><input type="number" min="0.01" step="any" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} /></Field>
           <Field label="نوع المصروف"><select value={expenseType} onChange={(event) => setExpenseType(event.target.value as "GENERAL" | "SHOP")}><option value="SHOP">مصروف خاص بالمحل</option><option value="GENERAL">مخرج عام</option></select></Field>
+          <Field label="تصنيف المصروف"><select value={expenseCategoryId} onChange={(event) => setExpenseCategoryId(event.target.value)}>{expenseCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
           <button type="button" className="button outline" onClick={() => void addExpense()}><CirclePlus size={15} /> إضافة المصروف</button>
+        </div>
+        <div className="expense-category-add">
+          <input value={newExpenseCategory} onChange={(event) => setNewExpenseCategory(event.target.value)} placeholder="إضافة تصنيف جديد مثل: صيانة" />
+          <button type="button" className="button subtle small" disabled={!newExpenseCategory.trim()} onClick={() => void addExpenseCategory()}><CirclePlus size={14} /> إضافة تصنيف</button>
         </div>
         {expenseRecords.length > 0 ? <div className="expense-list">
           {expenseRecords.map((expense) => <div className="expense-row" key={expense.id}>
             <span className={`expense-type ${expense.expense_type.toLowerCase()}`}>{expense.expense_type === "SHOP" ? "المحل" : "عام"}</span>
-            <b>{expense.name}</b><strong>{money(expense.amount)} دج</strong>
+            <b>{expense.name}</b><span>{expense.category_name ?? "غير مصنف"}</span><strong>{money(expense.amount)} دج</strong>
             <button type="button" className="icon-button danger-icon" aria-label="حذف المصروف" onClick={() => void removeExpense(expense.id)}><Trash2 size={14} /></button>
           </div>)}
           <div className="expense-total"><span>إجمالي مصروفات اليوم</span><b>{money(expenses + shopExpenses)} دج</b></div>
@@ -659,10 +703,8 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
       </div>
       <div className="daily-income-results">
         <div><span>فرق الصندوق (نهاية − بداية)</span><strong>{cashDifference === null ? "—" : `${money(cashDifference)} دج`}</strong></div>
-        <div className="net"><span>صافي دخل اليوم</span><strong>{calculatedIncome === null ? "—" : `${money(calculatedIncome)} دج`}</strong></div>
+        <div className="net"><span>المدخول المحسوب (فرق الصندوق + المصروفات)</span><strong>{cashDifference === null ? "—" : `${money(Math.max(0, cashDifference + expenses + shopExpenses))} دج`}</strong></div>
       </div>
-      <div className="form-footer"><span className="muted-text">{existing ? "يوجد سجل لهذا التاريخ؛ حفظ التغييرات سيحدّثه." : "يُحفظ سجل واحد لكل تاريخ ويمكن تعديله لاحقاً."}</span>
-        <button className="button primary" onClick={() => void save()} disabled={saving}><Save size={17} /> {saving ? "جارٍ الحفظ…" : existing ? "تحديث سجل اليوم" : "حفظ السجل"}</button></div>
     </div>
     <div className="income-period-grid">
       {summaryCard("الدخل اليومي", dailyTotals)}

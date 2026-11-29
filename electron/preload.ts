@@ -50,6 +50,10 @@ const api: AppApi = {
   listDailyExpenses: (date) => ipcRenderer.invoke("income-expenses:list", date),
   addDailyExpense: (value) => ipcRenderer.invoke("income-expenses:add", value),
   deleteDailyExpense: (id) => ipcRenderer.invoke("income-expenses:delete", id),
+  saveDailyOpening: (date, amount) => ipcRenderer.invoke("income:opening-save", date, amount),
+  finalizeDailyIncome: (date, amount) => ipcRenderer.invoke("income:closing-save", date, amount),
+  listExpenseCategories: () => ipcRenderer.invoke("expense-categories:list"),
+  addExpenseCategory: (name) => ipcRenderer.invoke("expense-categories:add", name),
   exportIncomeReport: (from, to, format) => ipcRenderer.invoke("income:export", from, to, format),
 };
 

@@ -198,7 +198,7 @@ test("service suggestions are saved with prices and update an existing suggestio
   assert.equal(service.listServiceSuggestions().length, 1);
   assert.equal(service.listServiceSuggestions()[0].unit_price, 5000);
   assert.throws(() => service.saveServiceSuggestion({ description: "Service invalide", unit_price: -1 }), /سعراً/);
-  assert.equal(context.db.pragma("user_version", { simple: true }), 9);
+  assert.equal(context.db.pragma("user_version", { simple: true }), 10);
 });
 
 test("frequent note suggestions are saved, listed and deleted", () => {
@@ -228,7 +228,7 @@ test("daily income is calculated from opening and closing values and updates one
   assert.equal(updated.id, first.id);
   assert.equal(updated.daily_income, 600);
   assert.equal(service.listDailyIncome().length, 1);
-  assert.equal(context.db.pragma("user_version", { simple: true }), 9);
+  assert.equal(context.db.pragma("user_version", { simple: true }), 10);
   assert.throws(() => service.saveDailyIncome({
     business_date: "2026-02-30", opening_amount: 10, closing_amount: 20, revenue_amount: 10, expenses_amount: 0, shop_expenses_amount: 0,
   }), /تاريخاً صحيحاً/);
@@ -239,15 +239,16 @@ test("daily income is calculated from opening and closing values and updates one
 
 test("daily expenses are named, listed, totaled and deleted", () => {
   const { service } = setup();
+  const shopCategory = service.listExpenseCategories().find((category) => category.name === "مصروفات المحل");
   service.saveDailyIncome({
     business_date: "2026-11-29", opening_amount: 1000, closing_amount: 1300,
     revenue_amount: 500, expenses_amount: 0, shop_expenses_amount: 0,
   });
   const electricity = service.addDailyExpense({
-    business_date: "2026-11-29", name: "Facture d’électricité", amount: 120, expense_type: "SHOP",
+    business_date: "2026-11-29", name: "Facture d’électricité", amount: 120, expense_type: "SHOP", category_id: shopCategory.id,
   });
   const supplies = service.addDailyExpense({
-    business_date: "2026-11-29", name: "Cartouches", amount: 80, expense_type: "GENERAL",
+    business_date: "2026-11-29", name: "Cartouches", amount: 80, expense_type: "GENERAL", category_id: shopCategory.id,
   });
   assert.equal(service.listDailyExpenses("2026-11-29").length, 2);
   const record = service.listDailyIncome().find((item) => item.business_date === "2026-11-29");
@@ -257,6 +258,20 @@ test("daily expenses are named, listed, totaled and deleted", () => {
   service.deleteDailyExpense(electricity.id);
   assert.equal(service.listDailyExpenses("2026-11-29").length, 1);
   assert.equal(service.listDailyExpenses("2026-11-29")[0].id, supplies.id);
+});
+
+test("opening is saved once and closing calculates revenue", () => {
+  const { service } = setup();
+  service.saveDailyOpening("2026-11-29", 1000);
+  const category = service.listExpenseCategories()[0];
+  service.addDailyExpense({
+    business_date: "2026-11-29", name: "Électricité", amount: 200,
+    expense_type: "SHOP", category_id: category.id,
+  });
+  const finalized = service.finalizeDailyIncome("2026-11-29", 1500);
+  assert.equal(finalized.daily_income, 500);
+  assert.equal(finalized.revenue_amount, 700);
+  assert.equal(finalized.shop_expenses_amount, 200);
 });
 
 test("issued documents export as a valid DOCX archive", async () => {
@@ -371,7 +386,7 @@ test("database migration keeps existing Word files in the default category", () 
   const context = openDatabase(folder);
   openContexts.push(context);
   assert.ok(context.db.pragma("table_info(documents)").some((column) => column.name === "deleted_at"));
-  assert.equal(context.db.pragma("user_version", { simple: true }), 9);
+  assert.equal(context.db.pragma("user_version", { simple: true }), 10);
   const service = new BusinessService(context);
   const migrated = service.listFiles("", null);
   assert.equal(migrated.length, 1);

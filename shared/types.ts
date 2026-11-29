@@ -164,6 +164,7 @@ export interface DailyIncomeRecord {
   revenue_amount: number;
   expenses_amount: number;
   shop_expenses_amount: number;
+  closed_at?: string | null;
   updated_at: string;
 }
 
@@ -173,7 +174,15 @@ export interface DailyExpenseRecord {
   name: string;
   amount: number;
   expense_type: "GENERAL" | "SHOP";
+  category_id: number;
+  category_name: string;
   created_at: string;
+}
+
+export interface ExpenseCategoryRecord {
+  id: number;
+  name: string;
+  sort_order: number;
 }
 
 export interface IncomeReportRecord {
@@ -232,8 +241,12 @@ export interface AppApi {
   openFile(id: number): Promise<void>;
   listDailyIncome(): Promise<DailyIncomeRecord[]>;
   saveDailyIncome(value: Pick<DailyIncomeRecord, "business_date" | "opening_amount" | "closing_amount" | "revenue_amount" | "expenses_amount" | "shop_expenses_amount">): Promise<DailyIncomeRecord>;
+  saveDailyOpening(business_date: string, opening_amount: number): Promise<DailyIncomeRecord>;
+  finalizeDailyIncome(business_date: string, closing_amount: number): Promise<DailyIncomeRecord>;
+  listExpenseCategories(): Promise<ExpenseCategoryRecord[]>;
+  addExpenseCategory(name: string): Promise<ExpenseCategoryRecord>;
   listDailyExpenses(date: string): Promise<DailyExpenseRecord[]>;
-  addDailyExpense(value: Pick<DailyExpenseRecord, "business_date" | "name" | "amount" | "expense_type">): Promise<DailyExpenseRecord>;
+  addDailyExpense(value: Pick<DailyExpenseRecord, "business_date" | "name" | "amount" | "expense_type" | "category_id">): Promise<DailyExpenseRecord>;
   deleteDailyExpense(id: number): Promise<void>;
   exportIncomeReport(from: string, to: string, format: "xlsx" | "docx"): Promise<string | null>;
 }

@@ -7,6 +7,7 @@ import type {
   CustomerSummary,
   DailyIncomeRecord,
   DailyExpenseRecord,
+  ExpenseCategoryRecord,
   DocumentDraft,
   DocumentFilters,
   DocumentItem,
@@ -218,11 +219,70 @@ export class BusinessService {
 
   listDailyExpenses(date: string): DailyExpenseRecord[] {
     return this.context.db.prepare(
-      "SELECT * FROM daily_expenses WHERE business_date=? ORDER BY created_at DESC,id DESC",
+      `SELECT e.*,c.name AS category_name
+       FROM daily_expenses e LEFT JOIN expense_categories c ON c.id=e.category_id
+       WHERE e.business_date=? ORDER BY e.created_at DESC,e.id DESC`,
     ).all(date) as DailyExpenseRecord[];
   }
 
-  addDailyExpense(value: Pick<DailyExpenseRecord, "business_date" | "name" | "amount" | "expense_type">): DailyExpenseRecord {
+  saveDailyOpening(businessDate: string, openingAmount: number): DailyIncomeRecord {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) throw new Error("أدخل تاريخاً صحيحاً.");
+    if (typeof openingAmount !== "number" || !Number.isFinite(openingAmount) || openingAmount < 0) {
+      throw new Error("أدخل موجوداً صحيحاً في بداية اليوم.");
+    }
+    const opening = money(openingAmount);
+    const existing = this.context.db.prepare("SELECT closing_amount,closed_at FROM daily_income WHERE business_date=?")
+      .get(businessDate) as { closing_amount: number; closed_at: string | null } | undefined;
+    const closing = existing?.closing_amount ?? 0;
+    const closedAt = existing?.closed_at ?? null;
+    this.context.db.prepare(
+      `INSERT INTO daily_income(business_date,opening_amount,closing_amount,daily_income,revenue_amount,
+       expenses_amount,shop_expenses_amount,closed_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(business_date) DO UPDATE SET opening_amount=excluded.opening_amount,updated_at=excluded.updated_at`,
+    ).run(businessDate, opening, closing, 0, 0, 0, 0, closedAt, now());
+    this.recalculateDailyIncome(businessDate);
+    return this.getDailyIncomeRecord(businessDate);
+  }
+
+  finalizeDailyIncome(businessDate: string, closingAmount: number): DailyIncomeRecord {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) throw new Error("أدخل تاريخاً صحيحاً.");
+    if (typeof closingAmount !== "number" || !Number.isFinite(closingAmount) || closingAmount < 0) {
+      throw new Error("أدخل موجوداً صحيحاً في نهاية اليوم.");
+    }
+    const openingRecord = this.context.db.prepare("SELECT opening_amount FROM daily_income WHERE business_date=?")
+      .get(businessDate) as { opening_amount: number } | undefined;
+    if (!openingRecord) throw new Error("أدخل الموجود في بداية اليوم أولاً.");
+    this.context.db.prepare(
+      "UPDATE daily_income SET closing_amount=?,closed_at=?,updated_at=? WHERE business_date=?",
+    ).run(money(closingAmount), now(), now(), businessDate);
+    this.recalculateDailyIncome(businessDate);
+    return this.getDailyIncomeRecord(businessDate);
+  }
+
+  private getDailyIncomeRecord(date: string): DailyIncomeRecord {
+    const record = this.context.db.prepare("SELECT * FROM daily_income WHERE business_date=?").get(date) as DailyIncomeRecord | undefined;
+    if (!record) throw new Error("تعذر حفظ حساب الدخل اليومي.");
+    return record;
+  }
+
+  private recalculateDailyIncome(date: string): void {
+    const record = this.context.db.prepare("SELECT * FROM daily_income WHERE business_date=?")
+      .get(date) as DailyIncomeRecord | undefined;
+    if (!record) return;
+    const rows = this.context.db.prepare("SELECT expense_type,amount FROM daily_expenses WHERE business_date=?")
+      .all(date) as Array<{ expense_type: "GENERAL" | "SHOP"; amount: number }>;
+    const expenses = money(rows.filter((row) => row.expense_type === "GENERAL").reduce((sum, row) => sum + row.amount, 0));
+    const shopExpenses = money(rows.filter((row) => row.expense_type === "SHOP").reduce((sum, row) => sum + row.amount, 0));
+    const totalExpenses = money(expenses + shopExpenses);
+    const netIncome = money(record.closing_amount - record.opening_amount);
+    const revenue = record.closed_at ? money(Math.max(0, netIncome + totalExpenses)) : record.revenue_amount;
+    this.context.db.prepare(
+      "UPDATE daily_income SET expenses_amount=?,shop_expenses_amount=?,daily_income=?,revenue_amount=?,updated_at=? WHERE business_date=?",
+    ).run(expenses, shopExpenses, netIncome, revenue, now(), date);
+  }
+
+  addDailyExpense(value: Pick<DailyExpenseRecord, "business_date" | "name" | "amount" | "expense_type" | "category_id">): DailyExpenseRecord {
     const date = value.business_date;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("أدخل تاريخاً صحيحاً للمصروف.");
     const name = value.name.trim();
@@ -233,10 +293,14 @@ export class BusinessService {
     if (value.expense_type !== "GENERAL" && value.expense_type !== "SHOP") {
       throw new Error("اختر نوع المصروف.");
     }
+    const categoryId = Number(value.category_id);
+    if (!Number.isInteger(categoryId) || categoryId <= 0) throw new Error("اختر تصنيف المصروف.");
+    const category = this.context.db.prepare("SELECT id FROM expense_categories WHERE id=?").get(categoryId);
+    if (!category) throw new Error("تصنيف المصروف غير موجود.");
     const amount = money(value.amount);
     const result = this.context.db.prepare(
-      "INSERT INTO daily_expenses(business_date,name,amount,expense_type,created_at) VALUES(?,?,?,?,?)",
-    ).run(date, name, amount, value.expense_type, now());
+      "INSERT INTO daily_expenses(business_date,name,amount,expense_type,category_id,created_at) VALUES(?,?,?,?,?,?)",
+    ).run(date, name, amount, value.expense_type, categoryId, now());
     this.refreshIncomeExpenseTotals(date);
     return this.context.db.prepare("SELECT * FROM daily_expenses WHERE id=?").get(result.lastInsertRowid) as DailyExpenseRecord;
   }
@@ -251,19 +315,7 @@ export class BusinessService {
   }
 
   private refreshIncomeExpenseTotals(date: string): void {
-    const record = this.context.db.prepare(
-      "SELECT * FROM daily_income WHERE business_date=?",
-    ).get(date) as DailyIncomeRecord | undefined;
-    if (!record) return;
-    const rows = this.context.db.prepare(
-      "SELECT expense_type,amount FROM daily_expenses WHERE business_date=?",
-    ).all(date) as Array<{ expense_type: "GENERAL" | "SHOP"; amount: number }>;
-    const expenses = money(rows.filter((row) => row.expense_type === "GENERAL").reduce((sum, row) => sum + row.amount, 0));
-    const shopExpenses = money(rows.filter((row) => row.expense_type === "SHOP").reduce((sum, row) => sum + row.amount, 0));
-    this.context.db.prepare(
-      `UPDATE daily_income SET expenses_amount=?,shop_expenses_amount=?,
-       daily_income=?,updated_at=? WHERE business_date=?`,
-    ).run(expenses, shopExpenses, money(record.revenue_amount - expenses - shopExpenses), now(), date);
+    this.recalculateDailyIncome(date);
   }
 
   getIncomeReport(from: string, to: string): Array<{
@@ -284,10 +336,31 @@ export class BusinessService {
 
   getExpenseReport(from: string, to: string): DailyExpenseRecord[] {
     return this.context.db.prepare(
-      `SELECT * FROM daily_expenses
-       WHERE business_date >= ? AND business_date <= ?
-       ORDER BY business_date DESC,created_at DESC`,
+      `SELECT e.*,c.name AS category_name
+       FROM daily_expenses e LEFT JOIN expense_categories c ON c.id=e.category_id
+       WHERE e.business_date >= ? AND e.business_date <= ?
+       ORDER BY e.business_date DESC,e.created_at DESC`,
     ).all(from, to) as DailyExpenseRecord[];
+  }
+
+  listExpenseCategories(): ExpenseCategoryRecord[] {
+    return this.context.db.prepare(
+      "SELECT id,name,sort_order FROM expense_categories ORDER BY sort_order,id",
+    ).all() as ExpenseCategoryRecord[];
+  }
+
+  addExpenseCategory(name: string): ExpenseCategoryRecord {
+    const normalized = name.trim();
+    if (!normalized || normalized.length > 100) throw new Error("أدخل اسم تصنيف مصروف صحيحاً.");
+    const max = this.context.db.prepare("SELECT COALESCE(MAX(sort_order),-1)+1 AS next FROM expense_categories").get() as { next: number };
+    this.context.db.prepare(
+      "INSERT INTO expense_categories(name,sort_order,created_at) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING",
+    ).run(normalized, max.next, now());
+    const category = this.context.db.prepare(
+      "SELECT id,name,sort_order FROM expense_categories WHERE name=? COLLATE NOCASE",
+    ).get(normalized) as ExpenseCategoryRecord | undefined;
+    if (!category) throw new Error("تعذر حفظ تصنيف المصروف.");
+    return category;
   }
 
   saveCustomer(value: Partial<Customer>): Customer {

@@ -153,9 +153,23 @@ CREATE TABLE IF NOT EXISTS daily_expenses (
   name TEXT NOT NULL,
   amount REAL NOT NULL CHECK (amount > 0),
   expense_type TEXT NOT NULL CHECK (expense_type IN ('GENERAL', 'SHOP')),
+  category_id INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_daily_expenses_date ON daily_expenses(business_date DESC);
+CREATE TABLE IF NOT EXISTS expense_categories (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+INSERT OR IGNORE INTO expense_categories(id,name,sort_order,created_at)
+VALUES
+  (1,'مصروفات المحل',0,datetime('now')),
+  (2,'كهرباء',1,datetime('now')),
+  (3,'إنترنت',2,datetime('now')),
+  (4,'مستلزمات',3,datetime('now')),
+  (5,'مصاريف عامة',4,datetime('now'));
 `;
 
 export interface DatabaseContext {
@@ -177,7 +191,7 @@ export function openDatabase(userDataPath: string): DatabaseContext {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   const version = db.pragma("user_version", { simple: true }) as number;
-  if (version > 9) {
+  if (version > 10) {
     db.close();
     throw new Error(`قاعدة البيانات بإصدار أحدث غير مدعوم: ${version}.`);
   }
@@ -202,7 +216,16 @@ export function openDatabase(userDataPath: string): DatabaseContext {
       expenses_amount = 0,
       shop_expenses_amount = 0,
       daily_income = closing_amount - opening_amount`);
-    db.pragma("user_version = 9");
+    const expenseColumns = db.pragma("table_info(daily_expenses)") as Array<{ name: string }>;
+    if (!expenseColumns.some((column) => column.name === "category_id")) {
+      db.exec("ALTER TABLE daily_expenses ADD COLUMN category_id INTEGER NOT NULL DEFAULT 1");
+    }
+    const closedIncomeColumns = db.pragma("table_info(daily_income)") as Array<{ name: string }>;
+    if (!closedIncomeColumns.some((column) => column.name === "closed_at")) {
+      db.exec("ALTER TABLE daily_income ADD COLUMN closed_at TEXT");
+      db.exec("UPDATE daily_income SET closed_at = CASE WHEN closing_amount > 0 THEN updated_at ELSE NULL END");
+    }
+    db.pragma("user_version = 10");
   });
   migrate();
   const insertSequence = db.prepare(
