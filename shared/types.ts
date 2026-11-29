@@ -166,6 +166,8 @@ export interface AppApi {
   getDocument(id: number): Promise<DocumentRecord | null>;
   getRelatedDocuments(id: number): Promise<Array<DocumentRecord & { relation_type: string; direction: "INCOMING" | "OUTGOING" }>>;
   saveDocument(value: DocumentDraft): Promise<DocumentRecord>;
+  updateDocument(id: number, value: DocumentDraft): Promise<DocumentRecord>;
+  deleteDocument(id: number): Promise<void>;
   issueDocument(id: number): Promise<DocumentRecord>;
   convertProforma(id: number): Promise<DocumentRecord>;
   cancelDocument(id: number, reason: string): Promise<void>;
@@ -184,6 +186,7 @@ export interface AppApi {
   reorderFileCategories(ids: number[]): Promise<void>;
   uploadFile(displayName: string, categoryId: number): Promise<ManagedFileRecord | null>;
   renameFile(id: number, displayName: string): Promise<ManagedFileRecord>;
+  deleteFile(id: number): Promise<void>;
   setFileCategory(id: number, categoryId: number): Promise<ManagedFileRecord>;
   downloadFile(id: number): Promise<string | null>;
   openFile(id: number): Promise<void>;

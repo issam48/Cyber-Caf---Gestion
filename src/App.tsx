@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Archive, ArrowDown, ArrowLeftRight, ArrowUp, BadgeDollarSign, Banknote, Building2, Check,
   ChevronDown, CirclePlus, ClipboardList, Download, ExternalLink, FileClock, FilePlus2,
-  FileText, FileUp, FolderOpen, Gauge, History, ImagePlus, Landmark, Printer, ReceiptText,
+  FileText, FileUp, FolderOpen, Gauge, History, ImagePlus, Landmark, Pencil, Printer, ReceiptText,
   RotateCcw, Save, Search, Settings, ShieldCheck, Trash2, Users, X,
 } from "lucide-react";
 import type {
@@ -42,6 +42,8 @@ export function App() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [showDocumentForm, setShowDocumentForm] = useState(false);
+  const [editingDocument, setEditingDocument] = useState<DocumentRecord | null>(null);
+  const [editingRelatedDocumentId, setEditingRelatedDocumentId] = useState<number | null>(null);
   const [selectedDocument, setSelectedDocument] = useState<DocumentRecord | null>(null);
   const [history, setHistory] = useState<Array<{ action: string; reason: string; created_at: string }>>([]);
   const [relatedDocuments, setRelatedDocuments] = useState<Array<DocumentRecord & { relation_type: string; direction: "INCOMING" | "OUTGOING" }>>([]);
@@ -137,6 +139,34 @@ export function App() {
       setRelatedDocuments(await window.appApi.getRelatedDocuments(id));
     }
   }
+  function startNewDocument() {
+    setEditingDocument(null);
+    setEditingRelatedDocumentId(null);
+    setShowDocumentForm(true);
+  }
+  async function editDocument(id: number) {
+    const result = await run(() => Promise.all([
+      window.appApi.getDocument(id), window.appApi.getRelatedDocuments(id),
+    ]));
+    if (!result || !result[0]) return;
+    const [document, related] = result;
+    setSelectedDocument(null);
+    setEditingDocument(document);
+    setEditingRelatedDocumentId(document.type === "CREDIT_NOTE"
+      ? related.find((entry) => entry.relation_type === "CREDIT_FOR" && entry.direction === "INCOMING")?.id ?? null
+      : null);
+    setShowDocumentForm(true);
+  }
+  async function deleteDocument(id: number) {
+    if (!window.confirm("سيُحذف المستند من الأرشيف، مع الاحتفاظ داخلياً بسجله ورقمه الرسمي. هل تريد المتابعة؟")) return;
+    try {
+      await window.appApi.deleteDocument(id);
+      setError("");
+      setNotice("تم حذف المستند من الأرشيف مع الاحتفاظ بسجله.");
+      if (selectedDocument?.id === id) setSelectedDocument(null);
+      await refreshDocuments();
+    } catch (reason) { setError(messageOf(reason)); }
+  }
   async function refreshDocuments() {
     setDocuments(await window.appApi.listDocuments(filters));
     setCustomers(await window.appApi.listCustomers(customerQuery));
@@ -184,6 +214,20 @@ export function App() {
       return true;
     }
     return false;
+  }
+  async function deleteManagedFile(id: number) {
+    if (!window.confirm("سيُحذف الملف ومحتواه نهائياً من الجهاز. هل تريد المتابعة؟")) return;
+    try {
+      await window.appApi.deleteFile(id);
+      setError("");
+      setNotice("تم حذف الملف نهائياً.");
+      const [categories, files] = await Promise.all([
+        window.appApi.listFileCategories(),
+        window.appApi.listFiles(fileQuery, fileCategoryFilter ? Number(fileCategoryFilter) : null),
+      ]);
+      setFileCategories(categories);
+      setManagedFiles(files);
+    } catch (reason) { setError(messageOf(reason)); }
   }
   async function setManagedFileCategory(id: number, categoryId: number) {
     const file = await run(() => window.appApi.setFileCategory(id, categoryId));
@@ -248,9 +292,9 @@ export function App() {
         {error && <div className="alert error"><X size={18} /><span>{error}</span><button onClick={() => setError("")}><X size={16} /></button></div>}
         {notice && <div className="alert success"><Check size={18} /><span>{notice}</span><button onClick={() => setNotice("")}><X size={16} /></button></div>}
         {loading ? <div className="loading">جارٍ تحميل البيانات المحلية…</div> : <>
-          {page === "dashboard" && <Dashboard counts={counts} documents={documents.slice(0, 6)} go={setPage} onOpen={openDocument} onNew={() => setShowDocumentForm(true)} />}
+          {page === "dashboard" && <Dashboard counts={counts} documents={documents.slice(0, 6)} go={setPage} onOpen={openDocument} onNew={startNewDocument} />}
           {page === "documents" && <DocumentsPage documents={documents} filters={filters} setFilters={setFilters}
-            onNew={() => setShowDocumentForm(true)} onOpen={openDocument} onPayment={setPaymentTarget}
+            onNew={startNewDocument} onOpen={openDocument} onEdit={editDocument} onDelete={deleteDocument} onPayment={setPaymentTarget}
             onCancel={setCancelTarget} onRefresh={refreshDocuments}
             onAct={actAndRefresh} onError={(message) => setError(message)} />}
           {page === "customers" && <CustomersPage customers={customers} selected={selectedCustomer} summary={customerSummary}
@@ -267,15 +311,25 @@ export function App() {
             setUploadCategoryId={setUploadCategoryId} newCategoryName={newCategoryName} setNewCategoryName={setNewCategoryName}
             sort={fileSort} setSort={setFileSort} onUpload={uploadManagedFile} onAddCategory={addFileCategory}
             onReorderCategories={reorderFileCategories} onRename={renameManagedFile}
-            onSetCategory={setManagedFileCategory} onDownload={downloadManagedFile} onOpen={openManagedFile} />}
+            onSetCategory={setManagedFileCategory} onDownload={downloadManagedFile} onOpen={openManagedFile} onDelete={deleteManagedFile} />}
           {page === "backup" && <BackupPage onError={(message) => setError(message)} onNotice={setNotice} />}
         </>}
       </section>
     </main>
-    {showDocumentForm && <DocumentForm tax={tax} customers={customers} documents={documents} onClose={() => setShowDocumentForm(false)}
+    {showDocumentForm && <DocumentForm tax={tax} customers={customers} documents={documents}
+      initialDocument={editingDocument ?? undefined} relatedDocumentId={editingRelatedDocumentId ?? undefined}
+      onClose={() => { setShowDocumentForm(false); setEditingDocument(null); setEditingRelatedDocumentId(null); }}
       onSave={async (draft) => {
-        const doc = await run(() => window.appApi.saveDocument(draft), draft.issue_now ? "تم إصدار المستند وحفظه." : "تم حفظ المسودة.");
-        if (doc) { setShowDocumentForm(false); await refreshDocuments(); setSelectedDocument(doc); }
+        const doc = editingDocument
+          ? await run(() => window.appApi.updateDocument(editingDocument.id, draft), "تم تحديث المستند.")
+          : await run(() => window.appApi.saveDocument(draft), draft.issue_now ? "تم إصدار المستند وحفظه." : "تم حفظ المسودة.");
+        if (doc) {
+          setShowDocumentForm(false);
+          setEditingDocument(null);
+          setEditingRelatedDocumentId(null);
+          await refreshDocuments();
+          setSelectedDocument(doc);
+        }
       }}
       onCreateCustomer={async (name) => {
         const customer = await run(() => window.appApi.saveCustomer({ ...customerBlank(), name }), "تمت إضافة العميل.");
@@ -284,6 +338,8 @@ export function App() {
       }} />}
     {showCustomerForm && <CustomerForm value={customerForm} setValue={setCustomerForm} onSave={saveCustomerForm} onClose={() => setShowCustomerForm(false)} />}
     {selectedDocument && <DocumentDetails document={selectedDocument} history={history} relatedDocuments={relatedDocuments} onOpenRelated={openDocument} onClose={() => setSelectedDocument(null)}
+      onEdit={() => { void editDocument(selectedDocument.id); }}
+      onDelete={() => { void deleteDocument(selectedDocument.id); }}
       onPrint={(exportPdf) => run(() => window.appApi.printDocument(selectedDocument.id, exportPdf), exportPdf ? "تم تصدير PDF." : "تم إرسال المستند للطباعة.")}
       onExportWord={() => openDocumentWord(selectedDocument.id)}
       onIssue={() => actAndRefresh(() => window.appApi.issueDocument(selectedDocument.id), "تم إصدار المستند.")}
@@ -429,9 +485,10 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
   </div>;
 }
 
-function DocumentsPage({ documents, filters, setFilters, onNew, onOpen, onPayment, onCancel, onRefresh, onAct, onError }: {
+function DocumentsPage({ documents, filters, setFilters, onNew, onOpen, onEdit, onDelete, onPayment, onCancel, onRefresh, onAct, onError }: {
   documents: DocumentRecord[]; filters: DocumentFilters; setFilters: (value: DocumentFilters) => void;
-  onNew: () => void; onOpen: (id: number) => void; onPayment: (document: DocumentRecord) => void;
+  onNew: () => void; onOpen: (id: number) => void; onEdit: (id: number) => void; onDelete: (id: number) => void;
+  onPayment: (document: DocumentRecord) => void;
   onCancel: (document: DocumentRecord) => void; onRefresh: () => Promise<void>;
   onAct: (operation: () => Promise<unknown>, success: string) => Promise<void>; onError: (message: string) => void;
 }) {
@@ -447,13 +504,13 @@ function DocumentsPage({ documents, filters, setFilters, onNew, onOpen, onPaymen
       <label>إلى مبلغ <input type="number" min="0" placeholder="دج" value={filters.max_amount ?? ""} onChange={(e) => patch({ max_amount: e.target.value })} /></label>
       <button className="button subtle" onClick={() => setFilters({ search: "", type: "", status: "", from: "", to: "", min_amount: "", max_amount: "" })}><RotateCcw size={15} /> مسح الفلاتر</button>
     </div>
-    <div className="panel"><div className="panel-heading"><div><h3>أرشيف المستندات</h3><p>{documents.length} مستند · لا يمكن حذف المستندات الصادرة نهائياً</p></div><span className="mini-badge"><Archive size={14} /> محفوظ محلياً</span></div>
-      <DocumentTable documents={documents} onOpen={onOpen} onPayment={onPayment} onCancel={onCancel} onAct={onAct} onError={onError} onRefresh={onRefresh} /></div>
+    <div className="panel"><div className="panel-heading"><div><h3>أرشيف المستندات</h3><p>{documents.length} مستند · حذف الصادر يخفيه من الأرشيف ويحفظ سجله داخلياً</p></div><span className="mini-badge"><Archive size={14} /> محفوظ محلياً</span></div>
+      <DocumentTable documents={documents} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onPayment={onPayment} onCancel={onCancel} onAct={onAct} onError={onError} onRefresh={onRefresh} /></div>
   </div>;
 }
 
-function DocumentTable({ documents, onOpen, compact = false, onPayment, onCancel, onAct, onError, onRefresh }: {
-  documents: DocumentRecord[]; onOpen: (id: number) => void; compact?: boolean;
+function DocumentTable({ documents, onOpen, onEdit, onDelete, compact = false, onPayment, onCancel, onAct, onError, onRefresh }: {
+  documents: DocumentRecord[]; onOpen: (id: number) => void; onEdit?: (id: number) => void; onDelete?: (id: number) => void; compact?: boolean;
   onPayment?: (document: DocumentRecord) => void; onCancel?: (document: DocumentRecord) => void;
   onAct?: (operation: () => Promise<unknown>, success: string) => Promise<void>;
   onError?: (message: string) => void; onRefresh?: () => Promise<void>;
@@ -471,6 +528,10 @@ function DocumentTable({ documents, onOpen, compact = false, onPayment, onCancel
           <button title="عرض التفاصيل" onClick={() => onOpen(document.id)}><FolderOpen size={16} /></button>
           {!compact && document.type === "INVOICE" && document.status === "ISSUED" && document.balance > 0.005 && <button title="تسجيل دفعة" onClick={() => onPayment?.(document)}><Banknote size={16} /></button>}
           {!compact && document.status !== "DRAFT" && document.status !== "CANCELLED" && <button title="إلغاء المستند" onClick={() => onCancel?.(document)}><X size={16} /></button>}
+          {!compact && document.type !== "RECEIPT" && document.paid_amount <= 0.005 &&
+            document.status !== "CANCELLED" && document.status !== "CONVERTED" &&
+            <button title="تعديل المستند" onClick={() => onEdit?.(document.id)}><Pencil size={15} /></button>}
+          {!compact && <button title="حذف المستند من الأرشيف" onClick={() => onDelete?.(document.id)}><Trash2 size={15} /></button>}
           {!compact && <button title="تصدير PDF" onClick={async () => {
             try { await window.appApi.printDocument(document.id, true); } catch (reason) { onError?.(reason instanceof Error ? reason.message : String(reason)); }
           }}><Printer size={16} /></button>}
@@ -563,22 +624,28 @@ function CustomersPage({ customers, selected, summary, customerDocuments, query,
     </>}</div></div>;
 }
 
-function DocumentForm({ tax, customers, documents, onClose, onSave, onCreateCustomer }: {
+function DocumentForm({ tax, customers, documents, initialDocument, relatedDocumentId, onClose, onSave, onCreateCustomer }: {
   tax: TaxSettings; customers: Customer[]; documents: DocumentRecord[]; onClose: () => void;
+  initialDocument?: DocumentRecord; relatedDocumentId?: number;
   onSave: (draft: DocumentDraft) => Promise<void>;
   onCreateCustomer: (name: string) => Promise<Customer | null>;
 }) {
-  const [type, setType] = useState<DocumentType>("INVOICE");
-  const [customerId, setCustomerId] = useState("");
-  const [relatedInvoiceId, setRelatedInvoiceId] = useState("");
-  const [customer, setCustomer] = useState(customerBlank());
-  const [date, setDate] = useState(dateToday());
-  const [dueDate, setDueDate] = useState("");
-  const [validity, setValidity] = useState("30");
-  const [paymentTerms, setPaymentTerms] = useState("");
-  const [notes, setNotes] = useState("");
-  const [items, setItems] = useState<LineDraft[]>([emptyLine()]);
-  const [issueNow, setIssueNow] = useState(true);
+  const [type, setType] = useState<DocumentType>(initialDocument?.type ?? "INVOICE");
+  const [customerId, setCustomerId] = useState(initialDocument?.customer_id ? String(initialDocument.customer_id) : "");
+  const [relatedInvoiceId, setRelatedInvoiceId] = useState(relatedDocumentId ? String(relatedDocumentId) : "");
+  const [customer, setCustomer] = useState(initialDocument
+    ? { ...customerBlank(), ...safeCustomerDraft(initialDocument.customer_snapshot) }
+    : customerBlank());
+  const [date, setDate] = useState(initialDocument?.issue_date ?? dateToday());
+  const [dueDate, setDueDate] = useState(initialDocument?.due_date ?? "");
+  const [validity, setValidity] = useState(String(initialDocument?.validity_days ?? 30));
+  const [paymentTerms, setPaymentTerms] = useState(initialDocument?.payment_terms ?? "");
+  const [notes, setNotes] = useState(initialDocument?.notes ?? "");
+  const [items, setItems] = useState<LineDraft[]>(initialDocument?.items?.length
+    ? initialDocument.items.map(({ description, quantity, unit_price, discount, tax_rate }) =>
+      ({ description, quantity, unit_price, discount, tax_rate }))
+    : [emptyLine()]);
+  const [issueNow, setIssueNow] = useState(!initialDocument || initialDocument.status !== "DRAFT");
   const [creating, setCreating] = useState(false);
   const [creatingCustomer, setCreatingCustomer] = useState(false);
   const selectedCustomer = customers.find((entry) => String(entry.id) === customerId);
@@ -603,16 +670,16 @@ function DocumentForm({ tax, customers, documents, onClose, onSave, onCreateCust
       });
     } finally { setCreating(false); }
   }
-  return <Modal title="إنشاء مستند جديد" onClose={onClose} wide><form onSubmit={submit}>
+  return <Modal title={initialDocument ? "تعديل المستند" : "إنشاء مستند جديد"} onClose={onClose} wide><form onSubmit={submit}>
     <div className="form-grid document-form-grid">
-      <Field label="نوع المستند"><select value={type} onChange={(e) => setType(e.target.value as DocumentType)}>{types.filter((t) => t.value !== "RECEIPT").map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>
+      <Field label="نوع المستند"><select disabled={Boolean(initialDocument)} value={type} onChange={(e) => setType(e.target.value as DocumentType)}>{types.filter((t) => t.value !== "RECEIPT").map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>
       <Field label="تاريخ المستند"><input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       <Field label={type === "QUOTE" ? "العميل" : "العميل"}>
         <select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setCreatingCustomer(false); }}><option value="">عميل جديد / غير مسجل</option>{customers.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select>
       </Field>
       {type === "INVOICE" && <Field label="تاريخ الاستحقاق"><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>}
       {type === "QUOTE" && <Field label="مدة صلاحية العرض (يوم)"><input type="number" min="1" value={validity} onChange={(e) => setValidity(e.target.value)} /></Field>}
-      {type === "CREDIT_NOTE" && <Field label="الفاتورة المرتبطة"><select required value={relatedInvoiceId} onChange={(e) => setRelatedInvoiceId(e.target.value)}><option value="">اختر فاتورة صادرة</option>{documents.filter((document) => document.type === "INVOICE" && document.status !== "DRAFT" && document.status !== "CANCELLED").map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.number} · {safeCustomer(invoice.customer_snapshot).name}</option>)}</select></Field>}
+      {type === "CREDIT_NOTE" && <Field label="الفاتورة المرتبطة"><select required disabled={Boolean(initialDocument)} value={relatedInvoiceId} onChange={(e) => setRelatedInvoiceId(e.target.value)}><option value="">اختر فاتورة صادرة</option>{relatedDocumentId && !documents.some((entry) => entry.id === relatedDocumentId) && <option value={relatedDocumentId}>الفاتورة المرتبطة</option>}{documents.filter((document) => document.type === "INVOICE" && document.status !== "DRAFT" && document.status !== "CANCELLED").map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.number} · {safeCustomer(invoice.customer_snapshot).name}</option>)}</select></Field>}
     </div>
     {!customerId && <div className="customer-inline-form"><div className="section-label"><Users size={16} /> بيانات العميل لهذا المستند</div>
       <div className="form-grid">
@@ -643,8 +710,9 @@ function DocumentForm({ tax, customers, documents, onClose, onSave, onCreateCust
       </div>
       <div className="totals-box"><div><span>Total HT</span><b>{money(totals.ht)} دج</b></div>{tax.enabled && <div><span>TVA</span><b>{money(totals.tax)} دج</b></div>}<div className="grand-total"><span>{tax.enabled ? "Total TTC" : "المجموع النهائي"}</span><b>{money(totals.ttc)} دج</b></div></div>
     </div>
-    <label className="issue-choice"><input type="checkbox" checked={issueNow} onChange={(e) => setIssueNow(e.target.checked)} /><span><b>إصدار المستند الآن</b><small>إلغاء التحديد يحفظه كمسودة دون تخصيص رقم رسمي.</small></span></label>
-    <div className="modal-actions"><button type="button" className="button outline" onClick={onClose}>إلغاء</button><button className="button primary" disabled={creating}><Save size={16} /> {creating ? "جارٍ الحفظ…" : issueNow ? "حفظ وإصدار" : "حفظ كمسودة"}</button></div>
+    {!initialDocument && <label className="issue-choice"><input type="checkbox" checked={issueNow} onChange={(e) => setIssueNow(e.target.checked)} /><span><b>إصدار المستند الآن</b><small>إلغاء التحديد يحفظه كمسودة دون تخصيص رقم رسمي.</small></span></label>}
+    {initialDocument && <div className="info-note"><ShieldCheck size={17} /><span>سيبقى رقم المستند وحالته كما هما. لا يمكن تعديل مستند مرتبط بمدفوعات أو علاقات أخرى.</span></div>}
+    <div className="modal-actions"><button type="button" className="button outline" onClick={onClose}>إلغاء</button><button className="button primary" disabled={creating}><Save size={16} /> {creating ? "جارٍ الحفظ…" : initialDocument ? "حفظ التعديلات" : issueNow ? "حفظ وإصدار" : "حفظ كمسودة"}</button></div>
   </form>
   </Modal>;
   function updateLine(index: number, patch: Partial<LineDraft>) {
@@ -680,11 +748,11 @@ function CustomerForm({ value, setValue, onSave, onClose }: {
   </div><div className="modal-actions"><button className="button outline" onClick={onClose}>إلغاء</button><button className="button primary" onClick={onSave}><Save size={16} /> حفظ العميل</button></div></Modal>;
 }
 
-function DocumentDetails({ document, history, relatedDocuments, onOpenRelated, onClose, onPrint, onExportWord, onIssue, onConvert, onDuplicate, onPayment, onCancel, onQuoteStatus }: {
+function DocumentDetails({ document, history, relatedDocuments, onOpenRelated, onClose, onEdit, onDelete, onPrint, onExportWord, onIssue, onConvert, onDuplicate, onPayment, onCancel, onQuoteStatus }: {
   document: DocumentRecord; history: Array<{ action: string; reason: string; created_at: string }>;
   relatedDocuments: Array<DocumentRecord & { relation_type: string; direction: "INCOMING" | "OUTGOING" }>;
   onOpenRelated: (id: number) => void;
-  onClose: () => void; onPrint: (exportPdf: boolean) => void; onExportWord: () => void; onIssue: () => void; onConvert: () => void;
+  onClose: () => void; onEdit: () => void; onDelete: () => void; onPrint: (exportPdf: boolean) => void; onExportWord: () => void; onIssue: () => void; onConvert: () => void;
   onDuplicate: () => void; onPayment: () => void; onCancel: () => void;
   onQuoteStatus: (status: "ACCEPTED" | "REJECTED") => void;
 }) {
@@ -695,6 +763,10 @@ function DocumentDetails({ document, history, relatedDocuments, onOpenRelated, o
   return <Modal title={`تفاصيل ${typeLabel(document.type)}`} onClose={onClose} wide>
     <div className="detail-toolbar"><div><span className="document-number-large">{document.number ?? "مسودة"}</span><span className={`status-pill status-${document.status.toLowerCase()}`}>{statusNames[document.status]}</span></div>
       <div className="button-row"><button className="button outline small" onClick={() => onPrint(true)}><Printer size={15} /> PDF</button><button className="button outline small" onClick={onExportWord}><Download size={15} /> فتح Word</button><button className="button outline small" onClick={() => onPrint(false)}><Printer size={15} /> طباعة</button>
+        {document.type !== "RECEIPT" && document.paid_amount <= 0.005 &&
+          document.status !== "CANCELLED" && document.status !== "CONVERTED" &&
+          <button className="button outline small" onClick={onEdit}><Pencil size={14} /> تعديل</button>}
+        <button className="button outline small" onClick={onDelete}><Trash2 size={14} /> حذف</button>
         {document.status === "DRAFT" && <button className="button primary small" onClick={onIssue}><Check size={15} /> إصدار</button>}
         {document.type === "PROFORMA" && document.status === "ISSUED" && <button className="button primary small" onClick={onConvert}><ArrowLeftRight size={15} /> تحويل إلى فاتورة</button>}
         {document.type === "INVOICE" && document.status === "ISSUED" && document.balance > 0.005 && <button className="button outline small" onClick={onPayment}><Banknote size={15} /> تسجيل دفعة</button>}
@@ -732,7 +804,7 @@ function PaymentDialog({ document, onClose, onSave }: {
 function CancelDialog({ reason, setReason, onClose, onSave }: {
   reason: string; setReason: (value: string) => void; onClose: () => void; onSave: () => void;
 }) {
-  return <Modal title="إلغاء مستند صادر" onClose={onClose}><div className="warning-note"><ShieldCheck size={19} /><span>سيبقى المستند ورقمه محفوظين في الأرشيف. لا يمكن حذف مستند صادر.</span></div>
+  return <Modal title="إلغاء مستند صادر" onClose={onClose}><div className="warning-note"><ShieldCheck size={19} /><span>سيبقى المستند ورقمه محفوظين في الأرشيف ويمكن حذفه من العرض مع الاحتفاظ بسجله داخلياً.</span></div>
     <Field label="سبب الإلغاء"><textarea rows={4} minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="اكتب سبب الإلغاء…" /></Field>
     <div className="modal-actions"><button className="button outline" onClick={onClose}>تراجع</button><button className="button danger" disabled={reason.trim().length < 3} onClick={onSave}><X size={16} /> تأكيد الإلغاء</button></div>
   </Modal>;
@@ -766,7 +838,7 @@ function BackupPage({ onError, onNotice }: { onError: (message: string) => void;
 
 function FilesPage({ files, categories, query, setQuery, categoryFilter, setCategoryFilter, displayName, setDisplayName,
   uploadCategoryId, setUploadCategoryId, newCategoryName, setNewCategoryName, sort, setSort, onUpload, onAddCategory,
-  onReorderCategories, onRename, onSetCategory, onDownload, onOpen }: {
+  onReorderCategories, onRename, onSetCategory, onDownload, onOpen, onDelete }: {
   files: ManagedFileRecord[];
   categories: FileCategoryRecord[];
   query: string;
@@ -788,6 +860,7 @@ function FilesPage({ files, categories, query, setQuery, categoryFilter, setCate
   onSetCategory: (id: number, categoryId: number) => void;
   onDownload: (id: number) => void;
   onOpen: (id: number) => void;
+  onDelete: (id: number) => void;
 }) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingName, setEditingName] = useState("");
@@ -866,6 +939,7 @@ function FilesPage({ files, categories, query, setQuery, categoryFilter, setCate
                 </> : <button className="button outline small" onClick={() => { setEditingId(file.id); setEditingName(file.display_name); }}>إعادة التسمية</button>}
                 <button className="button outline small" title="فتح الملف" onClick={() => onOpen(file.id)}><ExternalLink size={14} /> فتح</button>
                 <button className="button outline small" onClick={() => onDownload(file.id)}><Download size={15} /> تنزيل</button>
+                <button className="button outline small" onClick={() => onDelete(file.id)}><Trash2 size={14} /> حذف</button>
               </div>
             </div>)}</div>}
         </section>)}</div>}
@@ -894,6 +968,10 @@ function Modal({ title, children, onClose, wide = false }: {
 function safeCustomer(snapshot: string): { name: string; address: string; phone: string; email: string; nif: string } {
   try { return { name: "", address: "", phone: "", email: "", nif: "", ...JSON.parse(snapshot) }; }
   catch { return { name: "", address: "", phone: "", email: "", nif: "" }; }
+}
+function safeCustomerDraft(snapshot: string): ReturnType<typeof customerBlank> {
+  try { return { ...customerBlank(), ...JSON.parse(snapshot) }; }
+  catch { return customerBlank(); }
 }
 function typeLabel(type: string) { return types.find((entry) => entry.value === type)?.label ?? type; }
 function formatDate(value: string) {

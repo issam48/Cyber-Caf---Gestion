@@ -104,6 +104,43 @@ test("drafts do not consume numbers; official issuance validates shop settings",
   assert.equal(issued.number, "FAC-2026-0001");
 });
 
+test("documents can be edited while issued numbers remain unchanged, then hidden from the archive", () => {
+  const { service } = setup();
+  const draftDocument = service.saveDocument(draft("QUOTE", { issue_now: false }));
+  const editedDraft = service.updateDocument(draftDocument.id, draft("QUOTE", {
+    issue_now: false,
+    notes: "نسخة معدلة",
+    items: [{ description: "خدمة إضافية", quantity: 3, unit_price: 150, discount: 0, tax_rate: null }],
+  }));
+  assert.equal(editedDraft.status, "DRAFT");
+  assert.equal(editedDraft.number, null);
+  assert.equal(editedDraft.notes, "نسخة معدلة");
+  assert.equal(editedDraft.total_ttc, 450);
+
+  const invoice = service.saveDocument(draft("INVOICE"));
+  const editedInvoice = service.updateDocument(invoice.id, draft("INVOICE", {
+    issue_date: "2026-06-01",
+    items: [{ description: "خدمة معدلة", quantity: 1, unit_price: 300, discount: 0, tax_rate: null }],
+  }));
+  assert.equal(editedInvoice.number, invoice.number);
+  assert.equal(editedInvoice.status, "ISSUED");
+  assert.equal(editedInvoice.total_ttc, 300);
+  assert.ok(service.getHistory(invoice.id).some((entry) => /تعديل/.test(entry.reason)));
+
+  service.deleteDocument(invoice.id);
+  assert.equal(service.getDocument(invoice.id), null);
+  assert.equal(service.listDocuments({ search: "", type: "", status: "", from: "", to: "" })
+    .some((document) => document.id === invoice.id), false);
+  assert.equal(service.saveDocument(draft("INVOICE")).number, "FAC-2026-0002");
+});
+
+test("documents linked to payments cannot be edited", () => {
+  const { service } = setup();
+  const invoice = service.saveDocument(draft("INVOICE"));
+  service.addPayment({ invoice_id: invoice.id, amount: 25, method: "Espèces", date: "2026-05-02" });
+  assert.throws(() => service.updateDocument(invoice.id, draft("INVOICE")), /مرتبط بدفعة/);
+});
+
 test("payment creates a receipt and updates invoice balance transactionally", () => {
   const { service } = setup();
   const invoice = service.saveDocument(draft("INVOICE"));
@@ -158,7 +195,7 @@ test("daily income is calculated from opening and closing values and updates one
   assert.equal(updated.id, first.id);
   assert.equal(updated.daily_income, 600);
   assert.equal(service.listDailyIncome().length, 1);
-  assert.equal(context.db.pragma("user_version", { simple: true }), 4);
+  assert.equal(context.db.pragma("user_version", { simple: true }), 5);
   assert.throws(() => service.saveDailyIncome({
     business_date: "2026-02-30", opening_amount: 10, closing_amount: 20,
   }), /تاريخاً صحيحاً/);
@@ -203,6 +240,11 @@ test("Word files are stored locally, renamed and copied back with their original
   const excelFile = service.addManagedFile(spreadsheet, "جدول الخدمات", category.id);
   assert.equal(excelFile.extension, ".xlsx");
   assert.equal(service.listFiles("", category.id)[0].id, excelFile.id);
+  const storedExcelPath = service.getManagedFilePath(excelFile.id);
+  service.deleteManagedFile(excelFile.id);
+  assert.equal(service.listFiles("", category.id).length, 0);
+  assert.equal(fs.existsSync(storedExcelPath), false);
+  assert.throws(() => service.getManagedFilePath(excelFile.id), /الملف غير موجود/);
   service.reorderFileCategories([category.id, 1]);
   assert.equal(service.listFileCategories()[0].id, category.id);
   assert.throws(() => service.addManagedFile(unsupported, "غير مدعوم", 1), /Word وPDF وExcel/);
@@ -250,6 +292,16 @@ test("database migration keeps existing Word files in the default category", () 
   fs.writeFileSync(legacyDocumentPath, "legacy word data");
   const legacyDatabase = new (require("better-sqlite3"))(path.join(folder, "business.sqlite"));
   legacyDatabase.exec(`
+    CREATE TABLE documents (
+      id INTEGER PRIMARY KEY, number TEXT UNIQUE, type TEXT NOT NULL, status TEXT NOT NULL,
+      customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+      customer_snapshot TEXT NOT NULL, business_snapshot TEXT NOT NULL, tax_snapshot TEXT NOT NULL,
+      subtotal_ht REAL NOT NULL DEFAULT 0, total_tax REAL NOT NULL DEFAULT 0, total_ttc REAL NOT NULL DEFAULT 0,
+      paid_amount REAL NOT NULL DEFAULT 0, balance REAL NOT NULL DEFAULT 0,
+      issue_date TEXT NOT NULL, due_date TEXT NOT NULL DEFAULT '', validity_days INTEGER,
+      payment_terms TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+      cancel_reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
     CREATE TABLE word_documents (
       id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, original_name TEXT NOT NULL,
       stored_name TEXT NOT NULL UNIQUE, extension TEXT NOT NULL, size_bytes INTEGER NOT NULL,
@@ -261,6 +313,8 @@ test("database migration keeps existing Word files in the default category", () 
   legacyDatabase.close();
   const context = openDatabase(folder);
   openContexts.push(context);
+  assert.ok(context.db.pragma("table_info(documents)").some((column) => column.name === "deleted_at"));
+  assert.equal(context.db.pragma("user_version", { simple: true }), 5);
   const service = new BusinessService(context);
   const migrated = service.listFiles("", null);
   assert.equal(migrated.length, 1);

@@ -192,6 +192,8 @@ function registerHandlers(): void {
   ipcMain.handle("documents:get", (_event, id: number) => service.getDocument(id));
   ipcMain.handle("documents:related", (_event, id: number) => service.getRelatedDocuments(id));
   ipcMain.handle("documents:save", (_event, value) => service.saveDocument(value));
+  ipcMain.handle("documents:update", (_event, id: number, value) => service.updateDocument(id, value));
+  ipcMain.handle("documents:delete", (_event, id: number) => service.deleteDocument(id));
   ipcMain.handle("documents:issue", (_event, id: number) => service.issueDocument(id));
   ipcMain.handle("documents:convert", (_event, id: number) => service.convertProforma(id));
   ipcMain.handle("documents:cancel", (_event, id: number, reason: string) => service.cancelDocument(id, reason));
@@ -241,6 +243,7 @@ function registerHandlers(): void {
   });
   ipcMain.handle("files:rename", (_event, id: number, displayName: string) =>
     service.renameManagedFile(id, displayName));
+  ipcMain.handle("files:delete", (_event, id: number) => service.deleteManagedFile(id));
   ipcMain.handle("files:set-category", (_event, id: number, categoryId: number) =>
     service.setManagedFileCategory(id, categoryId));
   ipcMain.handle("files:download", async (_event, id: number) => {

@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS documents (
   paid_amount REAL NOT NULL DEFAULT 0, balance REAL NOT NULL DEFAULT 0,
   issue_date TEXT NOT NULL, due_date TEXT NOT NULL DEFAULT '', validity_days INTEGER,
   payment_terms TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
-  cancel_reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  cancel_reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  deleted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_documents_type_date ON documents(type, issue_date);
 CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
@@ -153,13 +154,17 @@ export function openDatabase(userDataPath: string): DatabaseContext {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   const version = db.pragma("user_version", { simple: true }) as number;
-  if (version > 4) {
+  if (version > 5) {
     db.close();
     throw new Error(`قاعدة البيانات بإصدار أحدث غير مدعوم: ${version}.`);
   }
   const migrate = db.transaction(() => {
     db.exec(schema);
-    db.pragma("user_version = 4");
+    const documentColumns = db.pragma("table_info(documents)") as Array<{ name: string }>;
+    if (!documentColumns.some((column) => column.name === "deleted_at")) {
+      db.exec("ALTER TABLE documents ADD COLUMN deleted_at TEXT");
+    }
+    db.pragma("user_version = 5");
   });
   migrate();
   const insertSequence = db.prepare(

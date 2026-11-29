@@ -162,12 +162,12 @@ export class BusinessService {
 
   customerSummary(id: number): CustomerSummary {
     const documents = this.context.db.prepare(
-      "SELECT * FROM documents WHERE customer_id = ? ORDER BY issue_date DESC, id DESC",
+      "SELECT * FROM documents WHERE customer_id = ? AND deleted_at IS NULL ORDER BY issue_date DESC, id DESC",
     ).all(id) as DocumentRecord[];
     const unpaid = documents.filter((document) =>
       document.type === "INVOICE" && document.status !== "CANCELLED" && document.balance > 0.005);
     const payments = this.context.db.prepare(
-      "SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE invoice_id IN (SELECT id FROM documents WHERE customer_id=?)",
+      "SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE invoice_id IN (SELECT id FROM documents WHERE customer_id=? AND deleted_at IS NULL)",
     ).get(id) as { total: number };
     return {
       documents,
@@ -178,7 +178,7 @@ export class BusinessService {
   }
 
   listDocuments(filters: DocumentFilters): DocumentRecord[] {
-    const conditions = ["(d.number LIKE @search OR c.name LIKE @search OR d.customer_snapshot LIKE @search)"];
+    const conditions = ["d.deleted_at IS NULL", "(d.number LIKE @search OR c.name LIKE @search OR d.customer_snapshot LIKE @search)"];
     const params: Record<string, unknown> = { search: `%${filters.search.trim()}%` };
     if (filters.type) { conditions.push("d.type = @type"); params.type = filters.type; }
     if (filters.status) { conditions.push("d.status = @status"); params.status = filters.status; }
@@ -205,7 +205,7 @@ export class BusinessService {
   }
 
   getDocument(id: number): DocumentRecord | null {
-    const record = this.context.db.prepare("SELECT * FROM documents WHERE id = ?").get(id) as DocumentRecord | undefined;
+    const record = this.context.db.prepare("SELECT * FROM documents WHERE id = ? AND deleted_at IS NULL").get(id) as DocumentRecord | undefined;
     if (!record) return null;
     record.items = this.context.db.prepare("SELECT * FROM document_items WHERE document_id = ? ORDER BY id").all(id) as DocumentItem[];
     return record;
@@ -217,7 +217,7 @@ export class BusinessService {
       CASE WHEN r.source_document_id = @id THEN 'OUTGOING' ELSE 'INCOMING' END AS direction
       FROM document_relations r
       JOIN documents d ON d.id = CASE WHEN r.source_document_id = @id THEN r.target_document_id ELSE r.source_document_id END
-      WHERE r.source_document_id = @id OR r.target_document_id = @id
+      WHERE (r.source_document_id = @id OR r.target_document_id = @id) AND d.deleted_at IS NULL
       ORDER BY r.created_at DESC`,
     ).all({ id }) as Array<DocumentRecord & { relation_type: string; direction: "INCOMING" | "OUTGOING" }>;
   }
@@ -281,6 +281,101 @@ export class BusinessService {
       return documentId;
     });
     return this.getDocument(operation())!;
+  }
+
+  updateDocument(id: number, draft: DocumentDraft): DocumentRecord {
+    const document = this.getDocument(id);
+    if (!document) throw new Error("المستند غير موجود.");
+    if (document.type === "RECEIPT") throw new Error("لا يمكن تعديل إيصال الدفع؛ يتم إنشاؤه تلقائياً من الدفعة.");
+    if (!["DRAFT", "ISSUED", "ACCEPTED", "REJECTED"].includes(document.status)) {
+      throw new Error("لا يمكن تعديل مستند ملغى أو محوّل.");
+    }
+    if (draft.type !== document.type) throw new Error("لا يمكن تغيير نوع المستند أثناء التعديل.");
+    if (!draft.items.length || draft.items.some((item) =>
+      !item.description.trim() || !Number.isFinite(item.quantity) || item.quantity <= 0 ||
+      !Number.isFinite(item.unit_price) || item.unit_price < 0 ||
+      !Number.isFinite(item.discount) || item.discount < 0 || item.discount > 100 ||
+      (item.tax_rate !== null && (!Number.isFinite(item.tax_rate) || item.tax_rate < 0 || item.tax_rate > 100)))) {
+      throw new Error("أضف بنداً صالحاً واحداً على الأقل وتحقق من الكمية والسعر والتخفيض ونسبة TVA.");
+    }
+    const issueDate = draft.issue_date;
+    const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(issueDate) ? new Date(`${issueDate}T00:00:00.000Z`) : null;
+    if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== issueDate) {
+      throw new Error("أدخل تاريخاً صحيحاً.");
+    }
+    if (draft.customer_id && !this.context.db.prepare("SELECT id FROM customers WHERE id=?").get(draft.customer_id)) {
+      throw new Error("العميل المحدد غير موجود.");
+    }
+    if (this.context.db.prepare(
+      "SELECT id FROM payments WHERE invoice_id=? OR receipt_document_id=? LIMIT 1",
+    ).get(id, id)) {
+      throw new Error("لا يمكن تعديل مستند مرتبط بدفعة؛ ألغِ المستند وأنشئ نسخة مصححة.");
+    }
+    const relations = this.context.db.prepare(
+      "SELECT source_document_id,target_document_id,relation_type FROM document_relations WHERE source_document_id=? OR target_document_id=?",
+    ).all(id, id) as Array<{ source_document_id: number; target_document_id: number; relation_type: string }>;
+    const creditNoteRelation = document.type === "CREDIT_NOTE" && relations.length === 1 &&
+      relations[0].relation_type === "CREDIT_FOR" && relations[0].target_document_id === id &&
+      draft.related_document_id === relations[0].source_document_id;
+    if (relations.length && !creditNoteRelation) {
+      throw new Error("لا يمكن تعديل مستند مرتبط بمستند آخر؛ احتفظ بالعلاقة وأنشئ نسخة مصححة.");
+    }
+    if (document.type === "CREDIT_NOTE" && !creditNoteRelation) {
+      throw new Error("لا يمكن تغيير الفاتورة المرتبطة بالإشعار الدائن.");
+    }
+    if (document.number) {
+      const numbering = this.context.db.prepare(
+        "SELECT year FROM document_numbering_history WHERE document_id=?",
+      ).get(id) as { year: number } | undefined;
+      if (numbering && Number(issueDate.slice(0, 4)) !== numbering.year) {
+        throw new Error("لا يمكن تغيير سنة المستند الصادر لأن رقمه الرسمي مرتبط بسنة الإصدار.");
+      }
+    }
+
+    const customer = draft.customer_id
+      ? this.context.db.prepare("SELECT * FROM customers WHERE id=?").get(draft.customer_id) as Customer
+      : null;
+    const customerSnapshot = JSON.stringify(customer
+      ? this.snapshotCustomer(customer)
+      : this.snapshotCustomer(draft.customer));
+    const taxSnapshot = parse<TaxSettings>(document.tax_snapshot);
+    const normalized = this.calculateLines(draft.items, taxSnapshot);
+    const totals = this.sumLines(normalized);
+    const timestamp = now();
+    const operation = this.context.db.transaction(() => {
+      this.context.db.prepare(
+        `UPDATE documents SET customer_id=?,customer_snapshot=?,subtotal_ht=?,total_tax=?,total_ttc=?,
+        balance=?,issue_date=?,due_date=?,validity_days=?,payment_terms=?,notes=?,updated_at=? WHERE id=? AND deleted_at IS NULL`,
+      ).run(
+        draft.customer_id, customerSnapshot, totals.subtotal_ht, totals.total_tax, totals.total_ttc,
+        totals.total_ttc, issueDate, draft.due_date ?? "", draft.validity_days, draft.payment_terms ?? "",
+        draft.notes ?? "", timestamp, id,
+      );
+      this.context.db.prepare("DELETE FROM document_items WHERE document_id=?").run(id);
+      const insertItem = this.context.db.prepare(
+        "INSERT INTO document_items(document_id,description,quantity,unit_price,discount,tax_rate,line_ht,tax_amount,line_ttc) VALUES(?,?,?,?,?,?,?,?,?)",
+      );
+      for (const item of normalized) {
+        insertItem.run(id, item.description, item.quantity, item.unit_price, item.discount,
+          item.tax_rate, item.line_ht, item.tax_amount, item.line_ttc);
+      }
+      this.addStatusHistory(id, document.status, document.status, "تم تعديل بيانات المستند");
+    });
+    operation();
+    return this.getDocument(id)!;
+  }
+
+  deleteDocument(id: number): void {
+    const operation = this.context.db.transaction(() => {
+      const document = this.getDocument(id);
+      if (!document) throw new Error("المستند غير موجود.");
+      const timestamp = now();
+      this.context.db.prepare(
+        "UPDATE documents SET deleted_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL",
+      ).run(timestamp, timestamp, id);
+      this.addStatusHistory(id, document.status, document.status, "أُخفي من الأرشيف مع الاحتفاظ بسجل المستند ورقمه.");
+    });
+    operation();
   }
 
   issueDocument(id: number): DocumentRecord {
@@ -530,6 +625,24 @@ export class BusinessService {
     if (!displayName) throw new Error("اسم الملف مطلوب.");
     this.context.db.prepare("UPDATE managed_files SET display_name=? WHERE id=?").run(displayName, id);
     return this.getManagedFile(id)!;
+  }
+
+  deleteManagedFile(id: number): void {
+    const file = this.context.db.prepare(
+      "SELECT stored_name FROM managed_files WHERE id=?",
+    ).get(id) as { stored_name: string } | undefined;
+    if (!file) throw new Error("الملف غير موجود.");
+    const filePath = path.join(this.context.wordDocumentsPath, file.stored_name);
+    const operation = this.context.db.transaction(() => {
+      const result = this.context.db.prepare("DELETE FROM managed_files WHERE id=?").run(id);
+      if (result.changes !== 1) throw new Error("تعذر حذف الملف من السجل.");
+    });
+    operation();
+    try {
+      fs.rmSync(filePath, { force: true });
+    } catch (error) {
+      throw new Error(`حُذف سجل الملف لكن تعذّر حذف محتواه من القرص: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   setManagedFileCategory(id: number, categoryId: number): ManagedFileRecord {
