@@ -141,6 +141,9 @@ CREATE TABLE IF NOT EXISTS daily_income (
   opening_amount REAL NOT NULL CHECK (opening_amount >= 0),
   closing_amount REAL NOT NULL CHECK (closing_amount >= 0),
   daily_income REAL NOT NULL,
+  revenue_amount REAL NOT NULL DEFAULT 0 CHECK (revenue_amount >= 0),
+  expenses_amount REAL NOT NULL DEFAULT 0 CHECK (expenses_amount >= 0),
+  shop_expenses_amount REAL NOT NULL DEFAULT 0 CHECK (shop_expenses_amount >= 0),
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_daily_income_date ON daily_income(business_date DESC);
@@ -165,7 +168,7 @@ export function openDatabase(userDataPath: string): DatabaseContext {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   const version = db.pragma("user_version", { simple: true }) as number;
-  if (version > 7) {
+  if (version > 8) {
     db.close();
     throw new Error(`قاعدة البيانات بإصدار أحدث غير مدعوم: ${version}.`);
   }
@@ -175,7 +178,22 @@ export function openDatabase(userDataPath: string): DatabaseContext {
     if (!documentColumns.some((column) => column.name === "deleted_at")) {
       db.exec("ALTER TABLE documents ADD COLUMN deleted_at TEXT");
     }
-    db.pragma("user_version = 7");
+    const incomeColumns = db.pragma("table_info(daily_income)") as Array<{ name: string }>;
+    for (const column of [
+      ["revenue_amount", "REAL NOT NULL DEFAULT 0"],
+      ["expenses_amount", "REAL NOT NULL DEFAULT 0"],
+      ["shop_expenses_amount", "REAL NOT NULL DEFAULT 0"],
+    ] as const) {
+      if (!incomeColumns.some((entry) => entry.name === column[0])) {
+        db.exec(`ALTER TABLE daily_income ADD COLUMN ${column[0]} ${column[1]}`);
+      }
+    }
+    db.exec(`UPDATE daily_income SET
+      revenue_amount = CASE WHEN closing_amount >= opening_amount THEN closing_amount - opening_amount ELSE 0 END,
+      expenses_amount = 0,
+      shop_expenses_amount = 0,
+      daily_income = closing_amount - opening_amount`);
+    db.pragma("user_version = 8");
   });
   migrate();
   const insertSequence = db.prepare(

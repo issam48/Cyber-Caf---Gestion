@@ -451,12 +451,21 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
   });
   const [openingAmount, setOpeningAmount] = useState("");
   const [closingAmount, setClosingAmount] = useState("");
+  const [revenueAmount, setRevenueAmount] = useState("");
+  const [expensesAmount, setExpensesAmount] = useState("");
+  const [shopExpensesAmount, setShopExpensesAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const existing = records.find((record) => record.business_date === selectedDate);
   const opening = Number(openingAmount);
   const closing = Number(closingAmount);
-  const calculatedIncome = openingAmount !== "" && closingAmount !== "" &&
+  const revenue = Number(revenueAmount);
+  const expenses = Number(expensesAmount);
+  const shopExpenses = Number(shopExpensesAmount);
+  const cashDifference = openingAmount !== "" && closingAmount !== "" &&
     Number.isFinite(opening) && Number.isFinite(closing) ? closing - opening : null;
+  const calculatedIncome = revenueAmount !== "" && expensesAmount !== "" && shopExpensesAmount !== "" &&
+    Number.isFinite(revenue) && Number.isFinite(expenses) && Number.isFinite(shopExpenses)
+    ? revenue - expenses - shopExpenses : null;
 
   function getErrorMessage(reason: unknown) {
     return reason instanceof Error ? reason.message : String(reason);
@@ -469,6 +478,9 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
       if (current) {
         setOpeningAmount(String(current.opening_amount));
         setClosingAmount(String(current.closing_amount));
+        setRevenueAmount(String(current.revenue_amount ?? 0));
+        setExpensesAmount(String(current.expenses_amount ?? 0));
+        setShopExpensesAmount(String(current.shop_expenses_amount ?? 0));
       }
     }).catch((reason) => onError(getErrorMessage(reason)));
   }, []);
@@ -478,12 +490,16 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
     const record = records.find((item) => item.business_date === date);
     setOpeningAmount(record ? String(record.opening_amount) : "");
     setClosingAmount(record ? String(record.closing_amount) : "");
+    setRevenueAmount(record ? String(record.revenue_amount ?? 0) : "");
+    setExpensesAmount(record ? String(record.expenses_amount ?? 0) : "");
+    setShopExpensesAmount(record ? String(record.shop_expenses_amount ?? 0) : "");
   }
 
   async function save() {
     if (!selectedDate || openingAmount === "" || closingAmount === "" ||
-        !Number.isFinite(opening) || !Number.isFinite(closing) || opening < 0 || closing < 0) {
-      onError("أدخل التاريخ ومبلغي بداية اليوم ونهايته بشكل صحيح.");
+        revenueAmount === "" || expensesAmount === "" || shopExpensesAmount === "" ||
+        [opening, closing, revenue, expenses, shopExpenses].some((amount) => !Number.isFinite(amount) || amount < 0)) {
+      onError("أدخل جميع مبالغ الدخل والمخارج والمصروفات بشكل صحيح.");
       return;
     }
     setSaving(true);
@@ -492,11 +508,17 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
         business_date: selectedDate,
         opening_amount: opening,
         closing_amount: closing,
+        revenue_amount: revenue,
+        expenses_amount: expenses,
+        shop_expenses_amount: shopExpenses,
       });
       setRecords((items) => [saved, ...items.filter((item) => item.business_date !== saved.business_date)]
         .sort((a, b) => b.business_date.localeCompare(a.business_date)).slice(0, 366));
       setOpeningAmount(String(saved.opening_amount));
       setClosingAmount(String(saved.closing_amount));
+      setRevenueAmount(String(saved.revenue_amount));
+      setExpensesAmount(String(saved.expenses_amount));
+      setShopExpensesAmount(String(saved.shop_expenses_amount));
       onError("");
       onNotice("تم حفظ حساب دخل اليوم.");
     } catch (reason) {
@@ -506,40 +528,77 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
     }
   }
 
+  const selected = new Date(`${selectedDate}T00:00:00Z`);
+  const weekDay = (selected.getUTCDay() + 6) % 7;
+  const weekStart = new Date(selected);
+  weekStart.setUTCDate(selected.getUTCDate() - weekDay);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setUTCDate(weekStart.getUTCDate() + 6);
+  const monthStart = `${selectedDate.slice(0, 7)}-01`;
+  const monthEndDate = new Date(Date.UTC(selected.getUTCFullYear(), selected.getUTCMonth() + 1, 0));
+  const monthEnd = monthEndDate.toISOString().slice(0, 10);
+  const toIso = (date: Date) => date.toISOString().slice(0, 10);
+  function totalsFor(start: string, end: string) {
+    const period = records.filter((record) => record.business_date >= start && record.business_date <= end);
+    return period.reduce((totals, record) => ({
+      revenue: totals.revenue + Number(record.revenue_amount ?? 0),
+      expenses: totals.expenses + Number(record.expenses_amount ?? 0),
+      shop: totals.shop + Number(record.shop_expenses_amount ?? 0),
+      net: totals.net + Number(record.daily_income ?? 0),
+    }), { revenue: 0, expenses: 0, shop: 0, net: 0 });
+  }
+  const dailyTotals = totalsFor(selectedDate, selectedDate);
+  const weeklyTotals = totalsFor(toIso(weekStart), toIso(weekEnd));
+  const monthlyTotals = totalsFor(monthStart, monthEnd);
+
+  const amountField = (label: string, value: string, setValue: (value: string) => void, labelPrefix: string) =>
+    <Field label={label}><div className="quantity-control">
+      <input type="number" min="0" step="any" value={value} onChange={(event) => setValue(event.target.value)} placeholder="0.00" />
+      <div className="quantity-step-buttons">
+        <button type="button" aria-label={`زيادة ${labelPrefix} بواحد`} title="زيادة بواحد" onClick={() => setValue(String(stepAmountByOne(value, 1)))}><ArrowUp size={11} /></button>
+        <button type="button" aria-label={`إنقاص ${labelPrefix} بواحد`} title="إنقاص بواحد" disabled={Number(value) <= 0} onClick={() => setValue(String(stepAmountByOne(value, -1)))}><ArrowDown size={11} /></button>
+      </div>
+    </div></Field>;
+
+  const summaryCard = (title: string, totals: { revenue: number; expenses: number; shop: number; net: number }) =>
+    <section className="income-summary-card">
+      <h3>{title}</h3>
+      <div><span>المدخول</span><b className="positive">{money(totals.revenue)} دج</b></div>
+      <div><span>المخارج</span><b className="negative">{money(totals.expenses)} دج</b></div>
+      <div><span>مصروفات المحل</span><b className="negative">{money(totals.shop)} دج</b></div>
+      <div className="income-summary-net"><span>صافي الدخل</span><b>{money(totals.net)} دج</b></div>
+    </section>;
+
   return <div className="daily-income-layout">
     <div className="panel settings-panel daily-income-form">
-      <div className="panel-heading"><div><h3>تسجيل دخل اليوم</h3><p>أدخل المبلغ الموجود في بداية اليوم ونهايته لحساب الفرق تلقائياً.</p></div><span className="soft-icon teal-icon"><Banknote size={20} /></span></div>
+      <div className="panel-heading"><div><h3>التسيير اليومي للدخل والمصروفات</h3><p>سجّل الحركات النقدية ومصروفات المحل واحصل على صافي الدخل مباشرةً.</p></div><span className="soft-icon teal-icon"><Banknote size={20} /></span></div>
       <div className="daily-income-fields">
         <Field label="التاريخ"><input type="date" value={selectedDate} onChange={(event) => chooseDate(event.target.value)} /></Field>
-        <Field label="المدخول في بداية اليوم (دج)"><div className="quantity-control">
-          <input type="number" min="0" step="any" value={openingAmount} onChange={(event) => setOpeningAmount(event.target.value)} placeholder="0.00" />
-          <div className="quantity-step-buttons">
-            <button type="button" aria-label="زيادة مدخول بداية اليوم بواحد" title="زيادة بواحد" onClick={() => setOpeningAmount(String(stepAmountByOne(openingAmount, 1)))}><ArrowUp size={11} /></button>
-            <button type="button" aria-label="إنقاص مدخول بداية اليوم بواحد" title="إنقاص بواحد" disabled={Number(openingAmount) <= 0} onClick={() => setOpeningAmount(String(stepAmountByOne(openingAmount, -1)))}><ArrowDown size={11} /></button>
-          </div>
-        </div></Field>
-        <Field label="المدخول في نهاية اليوم (دج)"><div className="quantity-control">
-          <input type="number" min="0" step="any" value={closingAmount} onChange={(event) => setClosingAmount(event.target.value)} placeholder="0.00" />
-          <div className="quantity-step-buttons">
-            <button type="button" aria-label="زيادة مدخول نهاية اليوم بواحد" title="زيادة بواحد" onClick={() => setClosingAmount(String(stepAmountByOne(closingAmount, 1)))}><ArrowUp size={11} /></button>
-            <button type="button" aria-label="إنقاص مدخول نهاية اليوم بواحد" title="إنقاص بواحد" disabled={Number(closingAmount) <= 0} onClick={() => setClosingAmount(String(stepAmountByOne(closingAmount, -1)))}><ArrowDown size={11} /></button>
-          </div>
-        </div></Field>
+        {amountField("الموجود في بداية اليوم (دج)", openingAmount, setOpeningAmount, "الموجود في بداية اليوم")}
+        {amountField("الموجود في نهاية اليوم (دج)", closingAmount, setClosingAmount, "الموجود في نهاية اليوم")}
+        {amountField("المدخول اليومي (دج)", revenueAmount, setRevenueAmount, "المدخول اليومي")}
+        {amountField("المخارج اليومية (دج)", expensesAmount, setExpensesAmount, "المخارج اليومية")}
+        {amountField("مصروفات المحل (دج)", shopExpensesAmount, setShopExpensesAmount, "مصروفات المحل")}
       </div>
-      <div className="daily-income-result">
-        <span>{calculatedIncome !== null && calculatedIncome < 0 ? "الفرق بين بداية اليوم ونهايته" : "دخل اليوم (نهاية اليوم − بداية اليوم)"}</span>
-        <strong>{calculatedIncome === null ? "—" : `${money(calculatedIncome)} دج`}</strong>
+      <div className="daily-income-results">
+        <div><span>فرق الصندوق (نهاية − بداية)</span><strong>{cashDifference === null ? "—" : `${money(cashDifference)} دج`}</strong></div>
+        <div className="net"><span>صافي دخل اليوم</span><strong>{calculatedIncome === null ? "—" : `${money(calculatedIncome)} دج`}</strong></div>
       </div>
       <div className="form-footer"><span className="muted-text">{existing ? "يوجد سجل لهذا التاريخ؛ حفظ التغييرات سيحدّثه." : "يُحفظ سجل واحد لكل تاريخ ويمكن تعديله لاحقاً."}</span>
-        <button className="button primary" onClick={() => void save()} disabled={saving}><Save size={17} /> {saving ? "جارٍ الحفظ…" : existing ? "تحديث سجل اليوم" : "حفظ سجل اليوم"}</button></div>
+        <button className="button primary" onClick={() => void save()} disabled={saving}><Save size={17} /> {saving ? "جارٍ الحفظ…" : existing ? "تحديث سجل اليوم" : "حفظ السجل"}</button></div>
+    </div>
+    <div className="income-period-grid">
+      {summaryCard("الدخل اليومي", dailyTotals)}
+      {summaryCard("الدخل الأسبوعي", weeklyTotals)}
+      {summaryCard("الدخل الشهري", monthlyTotals)}
     </div>
     <div className="panel">
       <div className="panel-heading"><div><h3>سجل الدخل اليومي</h3><p>آخر 366 يوماً مسجلاً</p></div><span className="mini-badge"><History size={14} /> محفوظ محلياً</span></div>
-      {records.length === 0 ? <div className="empty-state"><Banknote size={25} /><b>لا توجد سجلات دخل بعد</b><span>أدخل مبالغ بداية اليوم ونهايته ثم احفظ السجل.</span></div> :
+      {records.length === 0 ? <div className="empty-state"><Banknote size={25} /><b>لا توجد سجلات دخل بعد</b><span>أدخل المداخيل والمخارج ومصروفات المحل ثم احفظ السجل.</span></div> :
         <div className="daily-income-history">
-          <div className="daily-income-history-head"><span>التاريخ</span><span>بداية اليوم</span><span>نهاية اليوم</span><span>دخل اليوم</span></div>
+          <div className="daily-income-history-head"><span>التاريخ</span><span>المدخول</span><span>المخارج</span><span>مصروفات المحل</span><span>صافي الدخل</span></div>
           {records.map((record) => <button key={record.id} className={`daily-income-history-row ${record.business_date === selectedDate ? "selected" : ""}`} onClick={() => chooseDate(record.business_date)}>
-            <span>{formatDate(record.business_date)}</span><span>{money(record.opening_amount)} دج</span><span>{money(record.closing_amount)} دج</span>
+            <span>{formatDate(record.business_date)}</span><span>{money(record.revenue_amount ?? 0)} دج</span><span>{money(record.expenses_amount ?? 0)} دج</span><span>{money(record.shop_expenses_amount ?? 0)} دج</span>
             <b>{money(record.daily_income)} دج</b>
           </button>)}
         </div>}

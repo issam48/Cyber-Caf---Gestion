@@ -168,26 +168,39 @@ export class BusinessService {
     ).all() as DailyIncomeRecord[];
   }
 
-  saveDailyIncome(value: Pick<DailyIncomeRecord, "business_date" | "opening_amount" | "closing_amount">): DailyIncomeRecord {
+  saveDailyIncome(value: Pick<DailyIncomeRecord, "business_date" | "opening_amount" | "closing_amount" | "revenue_amount" | "expenses_amount" | "shop_expenses_amount">): DailyIncomeRecord {
     const date = value.business_date;
     const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
     if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
       throw new Error("أدخل تاريخاً صحيحاً.");
     }
-    for (const [label, amount] of [["بداية اليوم", value.opening_amount], ["نهاية اليوم", value.closing_amount]] as const) {
+    for (const [label, amount] of [
+      ["بداية اليوم", value.opening_amount],
+      ["نهاية اليوم", value.closing_amount],
+      ["المدخول", value.revenue_amount],
+      ["المخارج", value.expenses_amount],
+      ["مصروفات المحل", value.shop_expenses_amount],
+    ] as const) {
       if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
         throw new Error(`أدخل مبلغاً صحيحاً غير سالب لـ${label}.`);
       }
     }
     const opening = money(value.opening_amount);
     const closing = money(value.closing_amount);
+    const revenue = money(value.revenue_amount);
+    const expenses = money(value.expenses_amount);
+    const shopExpenses = money(value.shop_expenses_amount);
+    const dailyIncome = money(revenue - expenses - shopExpenses);
     this.context.db.prepare(
-      `INSERT INTO daily_income(business_date, opening_amount, closing_amount, daily_income, updated_at)
-       VALUES(?, ?, ?, ?, ?)
+      `INSERT INTO daily_income(business_date, opening_amount, closing_amount, daily_income,
+        revenue_amount, expenses_amount, shop_expenses_amount, updated_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(business_date) DO UPDATE SET
          opening_amount=excluded.opening_amount, closing_amount=excluded.closing_amount,
-         daily_income=excluded.daily_income, updated_at=excluded.updated_at`,
-    ).run(date, opening, closing, money(closing - opening), now());
+         daily_income=excluded.daily_income, revenue_amount=excluded.revenue_amount,
+         expenses_amount=excluded.expenses_amount, shop_expenses_amount=excluded.shop_expenses_amount,
+         updated_at=excluded.updated_at`,
+    ).run(date, opening, closing, dailyIncome, revenue, expenses, shopExpenses, now());
     const record = this.context.db.prepare(
       "SELECT * FROM daily_income WHERE business_date = ?",
     ).get(date) as DailyIncomeRecord | undefined;

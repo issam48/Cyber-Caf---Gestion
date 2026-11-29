@@ -161,6 +161,9 @@ export interface DailyIncomeRecord {
   opening_amount: number;
   closing_amount: number;
   daily_income: number;
+  revenue_amount: number;
+  expenses_amount: number;
+  shop_expenses_amount: number;
   updated_at: string;
 }
 
@@ -209,7 +212,7 @@ export interface AppApi {
   downloadFile(id: number): Promise<string | null>;
   openFile(id: number): Promise<void>;
   listDailyIncome(): Promise<DailyIncomeRecord[]>;
-  saveDailyIncome(value: Pick<DailyIncomeRecord, "business_date" | "opening_amount" | "closing_amount">): Promise<DailyIncomeRecord>;
+  saveDailyIncome(value: Pick<DailyIncomeRecord, "business_date" | "opening_amount" | "closing_amount" | "revenue_amount" | "expenses_amount" | "shop_expenses_amount">): Promise<DailyIncomeRecord>;
 }
 
 declare global {

@@ -198,7 +198,7 @@ test("service suggestions are saved with prices and update an existing suggestio
   assert.equal(service.listServiceSuggestions().length, 1);
   assert.equal(service.listServiceSuggestions()[0].unit_price, 5000);
   assert.throws(() => service.saveServiceSuggestion({ description: "Service invalide", unit_price: -1 }), /سعراً/);
-  assert.equal(context.db.pragma("user_version", { simple: true }), 7);
+  assert.equal(context.db.pragma("user_version", { simple: true }), 8);
 });
 
 test("frequent note suggestions are saved, listed and deleted", () => {
@@ -215,15 +215,20 @@ test("daily income is calculated from opening and closing values and updates one
   const { service, context } = setup();
   const first = service.saveDailyIncome({
     business_date: "2026-11-25", opening_amount: 1250, closing_amount: 1875.5,
+    revenue_amount: 1000, expenses_amount: 250, shop_expenses_amount: 124.5,
   });
   assert.equal(first.daily_income, 625.5);
+  assert.equal(first.revenue_amount, 1000);
+  assert.equal(first.expenses_amount, 250);
+  assert.equal(first.shop_expenses_amount, 124.5);
   const updated = service.saveDailyIncome({
     business_date: "2026-11-25", opening_amount: 1300, closing_amount: 1900,
+    revenue_amount: 1200, expenses_amount: 300, shop_expenses_amount: 300,
   });
   assert.equal(updated.id, first.id);
   assert.equal(updated.daily_income, 600);
   assert.equal(service.listDailyIncome().length, 1);
-  assert.equal(context.db.pragma("user_version", { simple: true }), 7);
+  assert.equal(context.db.pragma("user_version", { simple: true }), 8);
   assert.throws(() => service.saveDailyIncome({
     business_date: "2026-02-30", opening_amount: 10, closing_amount: 20,
   }), /تاريخاً صحيحاً/);
@@ -344,7 +349,7 @@ test("database migration keeps existing Word files in the default category", () 
   const context = openDatabase(folder);
   openContexts.push(context);
   assert.ok(context.db.pragma("table_info(documents)").some((column) => column.name === "deleted_at"));
-  assert.equal(context.db.pragma("user_version", { simple: true }), 7);
+  assert.equal(context.db.pragma("user_version", { simple: true }), 8);
   const service = new BusinessService(context);
   const migrated = service.listFiles("", null);
   assert.equal(migrated.length, 1);

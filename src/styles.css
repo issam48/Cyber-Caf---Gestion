@@ -343,10 +343,21 @@ button { cursor: pointer; }
 .daily-income-fields .quantity-control>input { flex: 1; width: 0; min-width: 0; appearance: textfield; }
 .daily-income-fields .quantity-control>input::-webkit-inner-spin-button,
 .daily-income-fields .quantity-control>input::-webkit-outer-spin-button { margin: 0; appearance: none; }
-.daily-income-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 17px; padding: 15px; border-radius: 9px; color: #58716e; background: #f0f7f6; font-size: 12px; }
-.daily-income-result strong { color: #16786d; font-size: 20px; direction: ltr; }
+.daily-income-results { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 17px; }
+.daily-income-results>div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px; border-radius: 9px; color: #58716e; background: #f5f7f8; font-size: 12px; }
+.daily-income-results>div.net { color: #58716e; background: #f0f7f6; }
+.daily-income-results strong { color: #16786d; font-size: 20px; direction: ltr; }
+.income-period-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.income-summary-card { padding: 14px; border: 1px solid #edf0f3; border-radius: 9px; background: #fff; }
+.income-summary-card h3 { margin: 0 0 10px; color: #35465a; font-size: 13px; }
+.income-summary-card>div { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; color: #7c8998; font-size: 11px; }
+.income-summary-card b { color: #4e5d6d; direction: ltr; }
+.income-summary-card b.positive { color: #18776e; }
+.income-summary-card b.negative { color: #b25b55; }
+.income-summary-net { margin-top: 5px; border-top: 1px solid #edf0f3; font-weight: 700; }
+.income-summary-net b { color: #16786d !important; font-size: 14px; }
 .daily-income-history { overflow-x: auto; }
-.daily-income-history-head, .daily-income-history-row { min-width: 610px; display: grid; grid-template-columns: 1.1fr repeat(3, 1fr); align-items: center; gap: 12px; }
+.daily-income-history-head, .daily-income-history-row { min-width: 760px; display: grid; grid-template-columns: 1.1fr repeat(4, 1fr); align-items: center; gap: 12px; }
 .daily-income-history-head { padding: 8px 10px; border-bottom: 1px solid #edf0f3; color: #8a96a5; font-size: 10px; }
 .daily-income-history-row { width: 100%; padding: 12px 10px; border: 0; border-bottom: 1px solid #f0f2f5; color: #58677a; background: #fff; text-align: right; font-size: 11px; }
 .daily-income-history-row:hover, .daily-income-history-row.selected { background: #f1f8f6; }
