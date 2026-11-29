@@ -290,16 +290,30 @@ function registerHandlers(): void {
   ipcMain.handle("income:export", async (_event, from: string, to: string, format: "xlsx" | "docx") => {
     const rows = service.getIncomeReport(from, to);
     const expenses = service.getExpenseReport(from, to);
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow!, {
-      title: format === "xlsx" ? "Exporter le rapport Excel" : "Exporter le rapport Word",
-      defaultPath: `rapport-revenus-${from}-${to}.${format}`,
-      filters: [{ name: format === "xlsx" ? "Excel" : "Word", extensions: [format] }],
-    });
-    if (canceled || !filePath) return null;
+    const reportFolder = path.join(context.attachmentsPath, "income_reports");
+    fs.mkdirSync(reportFolder, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const filePath = path.join(reportFolder, `rapport-revenus-${from}-${to}-${stamp}.${format}`);
+    const totals = rows.reduce((sum, row) => ({
+      opening: sum.opening + row.opening,
+      closing: sum.closing + row.closing,
+      revenue: sum.revenue + row.revenue,
+      expenses: sum.expenses + row.expenses,
+      shop_expenses: sum.shop_expenses + row.shop_expenses,
+      net: sum.net + row.net,
+    }), { opening: 0, closing: 0, revenue: 0, expenses: 0, shop_expenses: 0, net: 0 });
 
     if (format === "xlsx") {
       const workbook = new ExcelJS.Workbook();
       const sheet = workbook.addWorksheet("Revenus et dépenses");
+      sheet.mergeCells("A1:G1");
+      sheet.getCell("A1").value = "Rapport complet des revenus et dépenses";
+      sheet.getCell("A1").font = { bold: true, size: 16, color: { argb: "FFFFFFFF" } };
+      sheet.getCell("A1").alignment = { horizontal: "center" };
+      sheet.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166F68" } };
+      sheet.mergeCells("A2:G2");
+      sheet.getCell("A2").value = `Période du ${from} au ${to}`;
+      sheet.getCell("A2").alignment = { horizontal: "center" };
       sheet.columns = [
         { header: "Date", key: "date", width: 14 },
         { header: "Ouverture", key: "opening", width: 16 },
@@ -309,10 +323,43 @@ function registerHandlers(): void {
         { header: "Dépenses du local", key: "shop_expenses", width: 20 },
         { header: "Revenu net", key: "net", width: 16 },
       ];
+      sheet.addRow(["Date", "Ouverture", "Fermeture", "Revenus", "Dépenses", "Dépenses du local", "Revenu net"]);
       rows.forEach((row) => sheet.addRow(row));
-      sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-      sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166F68" } };
-      sheet.views = [{ state: "frozen", ySplit: 1 }];
+      const headerRow = sheet.getRow(3);
+      headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166F68" } };
+      headerRow.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+      headerRow.height = 26;
+      sheet.addRow({
+        date: "TOTAL",
+        opening: totals.opening,
+        closing: totals.closing,
+        revenue: totals.revenue,
+        expenses: totals.expenses,
+        shop_expenses: totals.shop_expenses,
+        net: totals.net,
+      });
+      const totalRow = sheet.lastRow!;
+      totalRow.font = { bold: true, color: { argb: "FF166F68" } };
+      totalRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEAF6F3" } };
+      for (let rowNumber = 3; rowNumber <= totalRow.number; rowNumber++) {
+        for (let columnNumber = 1; columnNumber <= 7; columnNumber++) {
+          sheet.getCell(rowNumber, columnNumber).border = {
+            top: { style: "thin", color: { argb: "FFDCE4E8" } },
+            left: { style: "thin", color: { argb: "FFDCE4E8" } },
+            bottom: { style: "thin", color: { argb: "FFDCE4E8" } },
+            right: { style: "thin", color: { argb: "FFDCE4E8" } },
+          };
+        }
+      }
+      sheet.views = [{ state: "frozen", ySplit: 3 }];
+      sheet.autoFilter = "A3:G3";
+      for (let rowNumber = 4; rowNumber <= sheet.lastRow!.number; rowNumber++) {
+        for (let columnNumber = 2; columnNumber <= 7; columnNumber++) {
+          sheet.getCell(rowNumber, columnNumber).numFmt = '#,##0.00 "DZD"';
+          sheet.getCell(rowNumber, columnNumber).alignment = { horizontal: "right" };
+        }
+      }
       const expenseSheet = workbook.addWorksheet("Détail des dépenses");
       expenseSheet.columns = [
         { header: "Date", key: "business_date", width: 14 },
@@ -325,9 +372,24 @@ function registerHandlers(): void {
         ...expense,
         expense_type: expense.expense_type === "SHOP" ? "Dépense du local" : "Autre dépense",
       }));
+      expenseSheet.addRow({
+        business_date: "TOTAL",
+        name: "",
+        amount: expenses.reduce((sum, expense) => sum + expense.amount, 0),
+        category_name: "",
+        expense_type: "",
+      });
+      const expenseTotalRow = expenseSheet.lastRow!;
+      expenseTotalRow.font = { bold: true, color: { argb: "FF166F68" } };
+      expenseTotalRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEAF6F3" } };
       expenseSheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
       expenseSheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166F68" } };
       expenseSheet.views = [{ state: "frozen", ySplit: 1 }];
+      expenseSheet.autoFilter = "A1:E1";
+      for (let rowNumber = 2; rowNumber <= expenseSheet.lastRow!.number; rowNumber++) {
+        expenseSheet.getCell(rowNumber, 3).numFmt = '#,##0.00 "DZD"';
+        expenseSheet.getCell(rowNumber, 3).alignment = { horizontal: "right" };
+      }
       await workbook.xlsx.writeFile(filePath);
     } else {
       const tableRows = [
@@ -336,6 +398,9 @@ function registerHandlers(): void {
         ...rows.map((row) => new TableRow({ children: [
           row.date, row.opening, row.closing, row.revenue, row.expenses, row.shop_expenses, row.net,
         ].map((value) => new TableCell({ children: [new Paragraph(String(value))] })) })),
+        new TableRow({ children: [
+          "TOTAL", totals.opening, totals.closing, totals.revenue, totals.expenses, totals.shop_expenses, totals.net,
+        ].map((value) => new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: String(value), bold: true, color: "166F68" })] })] })) }),
       ];
       const doc = new Document({ sections: [{ children: [
         new Paragraph({ children: [new TextRun({ text: "Rapport des revenus et dépenses", bold: true, size: 32, color: "166F68" })] }),
@@ -352,10 +417,15 @@ function registerHandlers(): void {
             expense.category_name ?? "Sans catégorie",
             expense.expense_type === "SHOP" ? "Dépense du local" : "Autre dépense",
           ].map((value) => new TableCell({ children: [new Paragraph(String(value))] })) })),
+          new TableRow({ children: [
+            "TOTAL", "", expenses.reduce((sum, expense) => sum + expense.amount, 0), "", "",
+          ].map((value) => new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: String(value), bold: true, color: "166F68" })] })] })) }),
         ] }),
       ] }] });
       fs.writeFileSync(filePath, await Packer.toBuffer(doc));
     }
+    const openError = await shell.openPath(filePath);
+    if (openError) throw new Error(`تعذر فتح التقرير مباشرةً: ${openError}`);
     return filePath;
   });
 }

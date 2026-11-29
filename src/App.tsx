@@ -643,7 +643,7 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
     }
     try {
       const path = await window.appApi.exportIncomeReport(reportFrom, reportTo, format);
-      if (path) onNotice(format === "xlsx" ? "تم تصدير تقرير Excel." : "تم تصدير تقرير Word.");
+      if (path) onNotice(format === "xlsx" ? "تم فتح التقرير مباشرة في Excel." : "تم فتح التقرير مباشرة في Word.");
     } catch (reason) {
       onError(getErrorMessage(reason));
     }
