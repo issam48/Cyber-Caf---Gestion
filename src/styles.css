@@ -215,6 +215,14 @@ button { cursor: pointer; }
 .line-items:has(.line-header span:nth-child(5):not(:last-child)) .line-header,
 .line-items:has(.line-header span:nth-child(5):not(:last-child)) .line-row { grid-template-columns: minmax(150px, 1.8fr) 66px 93px 70px 72px 36px; }
 .line-row input { min-height: 34px; padding: 6px 7px; font-size: 10px; }
+.line-row .quantity-control { min-width: 0; display: flex; align-items: stretch; gap: 2px; }
+.line-row .quantity-control>input { flex: 1; width: 0; min-width: 0; padding: 6px 4px; appearance: textfield; }
+.line-row .quantity-control>input::-webkit-inner-spin-button,
+.line-row .quantity-control>input::-webkit-outer-spin-button { margin: 0; appearance: none; }
+.quantity-step-buttons { flex: 0 0 17px; display: grid; grid-template-rows: 1fr 1fr; gap: 2px; }
+.quantity-step-buttons button { display: grid; place-items: center; padding: 0; border: 1px solid #e3e9ee; border-radius: 3px; color: #718193; background: #fff; }
+.quantity-step-buttons button:hover:not(:disabled) { color: var(--green); border-color: #9dc9c2; }
+.quantity-step-buttons button:disabled { opacity: .35; cursor: not-allowed; }
 .line-row .icon-button { color: #b76a68; }
 .line-row .icon-button:disabled { opacity: .35; cursor: not-allowed; }
 .add-line { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; padding: 7px 5px; border: 0; color: #198172; background: transparent; font-size: 10px; }

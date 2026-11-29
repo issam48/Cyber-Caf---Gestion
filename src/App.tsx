@@ -732,7 +732,13 @@ function DocumentForm({ tax, customers, documents, serviceSuggestions, initialDo
       <div className="line-header"><span>البيان</span><span>الكمية</span><span>سعر الوحدة</span><span>خصم %</span>{tax.enabled && <span>TVA %</span>}<span></span></div>
       {items.map((item, index) => <div className="line-row" key={index}>
         <input required list="frequent-service-suggestions" placeholder="وصف المنتج أو الخدمة" value={item.description} onChange={(e) => updateDescription(index, e.target.value)} />
-        <input aria-label="الكمية" type="number" min="0.001" step="0.001" value={item.quantity} onChange={(e) => updateLine(index, { quantity: Number(e.target.value) })} />
+        <div className="quantity-control">
+          <input aria-label="الكمية" type="number" min="0.001" step="any" value={item.quantity} onChange={(e) => updateLine(index, { quantity: Number(e.target.value) })} />
+          <div className="quantity-step-buttons">
+            <button type="button" aria-label="زيادة الكمية بواحد" title="زيادة بواحد" onClick={() => updateLine(index, { quantity: item.quantity + 1 })}><ArrowUp size={11} /></button>
+            <button type="button" aria-label="إنقاص الكمية بواحد" title="إنقاص بواحد" disabled={item.quantity <= 1} onClick={() => updateLine(index, { quantity: item.quantity - 1 })}><ArrowDown size={11} /></button>
+          </div>
+        </div>
         <input aria-label="سعر الوحدة" type="number" min="0" step="0.01" value={item.unit_price} onChange={(e) => updateLine(index, { unit_price: Number(e.target.value) })} />
         <input aria-label="نسبة الخصم" type="number" min="0" max="100" step="0.01" value={item.discount} onChange={(e) => updateLine(index, { discount: Number(e.target.value) })} />
         {tax.enabled && <input aria-label="نسبة TVA" type="number" min="0" max="100" step="0.01" placeholder={tax.default_rate === null ? "—" : String(tax.default_rate)} value={item.tax_rate ?? ""} onChange={(e) => updateLine(index, { tax_rate: e.target.value === "" ? null : Number(e.target.value) })} />}
