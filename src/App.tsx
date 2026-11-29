@@ -714,26 +714,17 @@ function DocumentForm({ tax, customers, documents, initialDocument, relatedDocum
     <div className="line-items">
       <div className="line-header"><span>البيان</span><span>الكمية</span><span>سعر الوحدة</span><span>خصم %</span>{tax.enabled && <span>TVA %</span>}<span></span></div>
       {items.map((item, index) => <div className="line-row" key={index}>
-        <input required placeholder="وصف المنتج أو الخدمة" value={item.description} onChange={(e) => updateLine(index, { description: e.target.value })} />
+        <input required list="frequent-service-suggestions" placeholder="وصف المنتج أو الخدمة" value={item.description} onChange={(e) => updateLine(index, { description: e.target.value })} />
         <input aria-label="الكمية" type="number" min="0.001" step="0.001" value={item.quantity} onChange={(e) => updateLine(index, { quantity: Number(e.target.value) })} />
         <input aria-label="سعر الوحدة" type="number" min="0" step="0.01" value={item.unit_price} onChange={(e) => updateLine(index, { unit_price: Number(e.target.value) })} />
         <input aria-label="نسبة الخصم" type="number" min="0" max="100" step="0.01" value={item.discount} onChange={(e) => updateLine(index, { discount: Number(e.target.value) })} />
         {tax.enabled && <input aria-label="نسبة TVA" type="number" min="0" max="100" step="0.01" placeholder={tax.default_rate === null ? "—" : String(tax.default_rate)} value={item.tax_rate ?? ""} onChange={(e) => updateLine(index, { tax_rate: e.target.value === "" ? null : Number(e.target.value) })} />}
         <button type="button" className="icon-button danger-icon" aria-label="حذف البند" disabled={items.length === 1} onClick={() => setItems(items.filter((_, i) => i !== index))}><Trash2 size={16} /></button>
       </div>)}
-      <Field label="خدمات متكررة (بالفرنسية)">
-        <select aria-label="إضافة خدمة متكررة" value="" onChange={(event) => {
-          if (event.target.value) addFrequentService(event.target.value);
-        }}>
-          <option value="">اختر خدمة لإضافتها…</option>
-          <optgroup label="Vidéosurveillance">
-            {frequentServices.surveillance.map((service) => <option key={service} value={service}>{service}</option>)}
-          </optgroup>
-          <optgroup label="Sécurité incendie">
-            {frequentServices.fireSafety.map((service) => <option key={service} value={service}>{service}</option>)}
-          </optgroup>
-        </select>
-      </Field>
+      <datalist id="frequent-service-suggestions">
+        {frequentServices.surveillance.map((service) => <option key={service} value={service} />)}
+        {frequentServices.fireSafety.map((service) => <option key={service} value={service} />)}
+      </datalist>
       <button type="button" className="add-line" onClick={() => setItems([...items, emptyLine()])}><CirclePlus size={15} /> إضافة بند</button>
     </div>
     <div className="document-bottom">
@@ -750,13 +741,6 @@ function DocumentForm({ tax, customers, documents, initialDocument, relatedDocum
   </Modal>;
   function updateLine(index: number, patch: Partial<LineDraft>) {
     setItems((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item));
-  }
-  function addFrequentService(description: string) {
-    setItems((current) => {
-      const emptyIndex = current.findIndex((item) => !item.description.trim());
-      if (emptyIndex === -1) return [...current, { ...emptyLine(), description }];
-      return current.map((item, index) => index === emptyIndex ? { ...item, description } : item);
-    });
   }
 }
 
