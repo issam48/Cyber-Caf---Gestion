@@ -444,6 +444,80 @@ function Stat({ icon: Icon, label, value, tone }: { icon: typeof Gauge; label: s
   return <div className="stat-card"><span className={`stat-icon ${tone}`}><Icon size={20} /></span><div><span className="stat-label">{label}</span><strong>{value}</strong></div></div>;
 }
 
+function IncomeTrendChart({ records }: { records: DailyIncomeRecord[] }) {
+  const ordered = [...records].sort((a, b) => a.business_date.localeCompare(b.business_date));
+  const width = 760;
+  const height = 260;
+  const margin = { top: 20, right: 20, bottom: 42, left: 76 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+  const values = ordered.map((record) => {
+    const value = Number(record.daily_income);
+    return Number.isFinite(value) ? value : 0;
+  });
+  const minimum = Math.min(0, ...values);
+  const maximum = Math.max(0, ...values);
+  const range = maximum - minimum || 1;
+  const yFor = (value: number) => margin.top + ((maximum - value) / range) * plotHeight;
+  const points = ordered.map((record, index) => ({
+    record,
+    value: values[index],
+    x: margin.left + (ordered.length === 1 ? plotWidth / 2 : (index / (ordered.length - 1)) * plotWidth),
+    y: yFor(values[index]),
+  }));
+  const curve = points.reduce((path, point, index) => {
+    if (index === 0) return `M ${point.x} ${point.y}`;
+    const previous = points[index - 1];
+    const before = points[index - 2] ?? previous;
+    const after = points[index + 1] ?? point;
+    return `${path} C ${previous.x + (point.x - before.x) / 6} ${previous.y + (point.y - before.y) / 6} ${point.x - (after.x - previous.x) / 6} ${point.y - (after.y - previous.y) / 6} ${point.x} ${point.y}`;
+  }, "");
+  const area = points.length > 1
+    ? `${curve} L ${points[points.length - 1].x} ${yFor(0)} L ${points[0].x} ${yFor(0)} Z`
+    : "";
+  const ticks = Array.from({ length: 5 }, (_, index) => maximum - (range * index) / 4);
+  const dateIndexes = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
+
+  return <div className="panel income-trend-panel">
+    <div className="panel-heading">
+      <div><h3>منحنى صافي الدخل</h3><p>اتجاه صافي الدخل اليومي عبر كامل السجل المتاح، حتى 366 يوماً.</p></div>
+      <span className="mini-badge"><History size={14} /> {records.length} يوم</span>
+    </div>
+    {points.length === 0 ? <div className="empty-state"><Banknote size={25} /><b>لا توجد بيانات للرسم</b><span>احفظ سجل دخل يومياً ليظهر المنحنى هنا.</span></div> :
+      <div className="income-chart">
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby="income-chart-title income-chart-description">
+          <title id="income-chart-title">منحنى صافي الدخل اليومي</title>
+          <desc id="income-chart-description">رسم بياني لصافي الدخل المسجل في كل يوم.</desc>
+          <defs>
+            <linearGradient id="income-chart-fill" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="#18776e" stopOpacity=".22" />
+              <stop offset="100%" stopColor="#18776e" stopOpacity=".02" />
+            </linearGradient>
+          </defs>
+          {ticks.map((tick, index) => {
+            const y = yFor(tick);
+            return <g key={index}>
+              <line className="income-chart-grid" x1={margin.left} x2={width - margin.right} y1={y} y2={y} />
+              <text className="income-chart-axis-label" x={margin.left - 10} y={y + 4} textAnchor="end">{money(tick)}</text>
+            </g>;
+          })}
+          {area && <path className="income-chart-area" d={area} />}
+          {points.length > 1 && <path className="income-chart-line" d={curve} />}
+          {points.map(({ record, value, x, y }) => <circle className="income-chart-point" key={record.id} cx={x} cy={y} r={points.length > 90 ? 2 : 3.5}>
+            <title>{`${formatDate(record.business_date)}: ${money(value)} دج`}</title>
+          </circle>)}
+          {dateIndexes.map((index) => {
+            const point = points[index];
+            return <text className="income-chart-date" key={point.record.id} x={point.x} y={height - 13} textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"}>
+              {formatDate(point.record.business_date)}
+            </text>;
+          })}
+        </svg>
+        <div className="income-chart-legend"><span /> صافي الدخل اليومي (دج)</div>
+      </div>}
+  </div>;
+}
+
 function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => void; onNotice: (message: string) => void }) {
   const [records, setRecords] = useState<DailyIncomeRecord[]>([]);
   const [selectedDate, setSelectedDate] = useState(() => {
@@ -658,9 +732,18 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
       </div>
     </div></Field>;
 
-  const summaryCard = (title: string, totals: { revenue: number; expenses: number; shop: number; net: number }) =>
+  const summaryCard = (title: string, totals: { revenue: number; expenses: number; shop: number; net: number }, shape: "circle" | "triangle" | "diamond") =>
     <section className="income-summary-card">
-      <h3>{title}</h3>
+      <div className="income-summary-heading">
+        <span className={`income-geometric-shape ${shape}`} aria-hidden="true">
+          <svg viewBox="0 0 40 40">
+            {shape === "circle" && <circle cx="20" cy="20" r="13" />}
+            {shape === "triangle" && <polygon points="20,5 35,33 5,33" />}
+            {shape === "diamond" && <polygon points="20,4 36,20 20,36 4,20" />}
+          </svg>
+        </span>
+        <h3>{title}</h3>
+      </div>
       <div><span>المدخول</span><b className="positive">{money(totals.revenue)} دج</b></div>
       <div><span>المخارج</span><b className="negative">{money(totals.expenses)} دج</b></div>
       <div><span>مصروفات المحل</span><b className="negative">{money(totals.shop)} دج</b></div>
@@ -706,10 +789,11 @@ function DailyIncomePage({ onError, onNotice }: { onError: (message: string) => 
         <div className="net"><span>المدخول المحسوب (فرق الصندوق + المصروفات)</span><strong>{cashDifference === null ? "—" : `${money(Math.max(0, cashDifference + expenses + shopExpenses))} دج`}</strong></div>
       </div>
     </div>
+    <IncomeTrendChart records={records} />
     <div className="income-period-grid">
-      {summaryCard("الدخل اليومي", dailyTotals)}
-      {summaryCard("الدخل الأسبوعي", weeklyTotals)}
-      {summaryCard("الدخل الشهري", monthlyTotals)}
+      {summaryCard("الدخل اليومي", dailyTotals, "circle")}
+      {summaryCard("الدخل الأسبوعي", weeklyTotals, "triangle")}
+      {summaryCard("الدخل الشهري", monthlyTotals, "diamond")}
     </div>
     <div className="panel income-export-panel">
       <div className="panel-heading"><div><h3>تصدير التقرير</h3><p>تصدير المدخول والمصروفات والتفاصيل لفترة محددة.</p></div></div>

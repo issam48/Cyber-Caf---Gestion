@@ -338,6 +338,16 @@ button { cursor: pointer; }
 .data-location h3 { margin: 0 0 5px; font-size: 12px; }
 .data-location p { margin: 0; color: #8b97a5; font-size: 10px; }
 .daily-income-layout { display: grid; gap: 15px; }
+.income-trend-panel { min-width: 0; }
+.income-chart { overflow-x: auto; }
+.income-chart svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.income-chart-grid { stroke: #e9eef1; stroke-width: 1; }
+.income-chart-axis-label, .income-chart-date { fill: #8794a2; font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 10px; }
+.income-chart-area { fill: url(#income-chart-fill); }
+.income-chart-line { fill: none; stroke: #18776e; stroke-linecap: round; stroke-linejoin: round; stroke-width: 3; }
+.income-chart-point { fill: #fff; stroke: #18776e; stroke-width: 2; }
+.income-chart-legend { display: flex; align-items: center; gap: 7px; padding: 0 7px 4px; color: #748394; font-size: 10px; }
+.income-chart-legend span { width: 9px; height: 9px; border-radius: 50%; background: #18776e; }
 .daily-income-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .daily-income-fields .quantity-control { min-width: 0; display: flex; align-items: stretch; gap: 3px; }
 .daily-income-fields .quantity-control>input { flex: 1; width: 0; min-width: 0; appearance: textfield; }
@@ -349,7 +359,12 @@ button { cursor: pointer; }
 .daily-income-results strong { color: #16786d; font-size: 20px; direction: ltr; }
 .income-period-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .income-summary-card { padding: 14px; border: 1px solid #edf0f3; border-radius: 9px; background: #fff; }
-.income-summary-card h3 { margin: 0 0 10px; color: #35465a; font-size: 13px; }
+.income-summary-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
+.income-summary-card h3 { margin: 0; color: #35465a; font-size: 13px; }
+.income-geometric-shape { width: 34px; height: 34px; display: grid; flex: 0 0 34px; place-items: center; border-radius: 9px; color: #18776e; background: #eaf6f3; }
+.income-geometric-shape svg { width: 26px; height: 26px; fill: currentColor; }
+.income-geometric-shape.triangle { color: #bd8230; background: #fff3df; }
+.income-geometric-shape.diamond { color: #427dbc; background: #e9f2fc; }
 .income-summary-card>div { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; color: #7c8998; font-size: 11px; }
 .income-summary-card b { color: #4e5d6d; direction: ltr; }
 .income-summary-card b.positive { color: #18776e; }
